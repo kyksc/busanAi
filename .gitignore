@@ -1,44 +1,49 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# ─────────────────────────────────────────────
+# Python
+# ─────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
 
-# dependencies
-/node_modules
-/.pnp
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
+# ─────────────────────────────────────────────
+# Node / React (frontend)
+# ─────────────────────────────────────────────
+node_modules/
+dist/
+.vite/
 
-# testing
-/coverage
+# ─────────────────────────────────────────────
+# 비밀키 (PRD 10장) — 절대 커밋 금지
+# ─────────────────────────────────────────────
+.env
+.env.*
+!.env.example
 
-# next.js
-/.next/
-/out/
+# ─────────────────────────────────────────────
+# 대용량 데이터 — git에 넣지 않는다 (외부 스토리지로 공유)
+#   재현은 데이터가 아니라 scripts/ 로 보장한다
+#   단, 이미 커밋된 sangga_labeled_202212_202312.csv 는 예외로 추적 유지
+# ─────────────────────────────────────────────
+data/raw/*
+data/interim/*
+data/processed/*
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/processed/.gitkeep
+!data/processed/sangga_labeled_202212_202312.csv
 
-# production
-/build
+# ─────────────────────────────────────────────
+# 모델 산출물 — .pkl 은 바이너리라 머지 불가. features.json 은 계약이므로 추적
+# ─────────────────────────────────────────────
+model/*
+!model/.gitkeep
+!model/features.json
 
-# misc
+# ─────────────────────────────────────────────
+# OS / IDE
+# ─────────────────────────────────────────────
 .DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
-
-# raw public-data snapshots (large, re-downloadable from data.go.kr)
-/data/raw/
+.idea/
+.vscode/
