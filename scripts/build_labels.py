@@ -1,74 +1,176 @@
 """
-2022-12 / 2023-12 부산 상가업소정보 스냅샷을 비교해 생존/폐업 라벨을 만든다.
+부산 상가업소정보 스냅샷 쌍을 비교해 생존/폐업 라벨을 만든다.
 
-입력: data/raw/sangga_busan_202212.csv (기준 시점)
-      data/raw/sangga_busan_202312.csv (비교 시점)
-출력: data/processed/sangga_labeled_202212_202312.csv
-      - 2022-12 시점에 존재하던 가게 각각에 대해
-        survived = 1 (2023-12에도 존재) / 0 (2023-12에 없음 = 폐업)
+PRD 8.1 연도 기준 분할에 맞춰 3개 쌍을 모두 생성한다:
+  학습: 2022-12 관측 -> 2023-12 생존
+  검증: 2023-12 관측 -> 2024-12 생존
+  테스트: 2024-12 관측 -> 2025-12 생존
+
+1차 판정: 기준시점 상가업소번호가 비교시점에도 있으면 생존, 없으면 폐업.
+
+2차 보정 (PRD 7.2 "부재 != 폐업"): 번호가 사라진 점포 중 같은 가게가 새 번호로 다시 등록된 경우를
+생존으로 되돌린다. 2022->2023 실측에서 4업종 "폐업"의 약 22%가 같은 자리·같은 상호로 번호만
+바뀐 경우였다. 비교시점에 새로 생긴 번호(기준시점에 없던 번호) 중 반경 50m 안에서 다음 중 하나면
+같은 가게로 본다:
+  - 정규화 상호 유사도 >= 0.8                    (수작업 검수 100건 중 98건 정확)
+  - 한쪽 상호가 다른 쪽의 접두어이고, 도로명주소와 업종 대분류가 같음
+    ("컴포즈" -> "컴포즈커피", "60계" -> "60계부산" 같은 표기 변경)
+이미 있던 번호와는 비교하지 않는다. 옆 건물의 같은 브랜드 다른 지점이 폐업 점포를 "살려내는"
+오매칭을 막기 위해서다.
+
+입력: data/raw/상가(상권)정보_부산_{기준시점}.csv
+출력: data/processed/sangga_labeled_{기준시점}_{비교시점}.csv
+      survived, 라벨보정(비어 있음 | ID재등록), 매칭상가업소번호, 매칭거리m
 """
 import csv
+import re
+from collections import defaultdict
+from difflib import SequenceMatcher
 from pathlib import Path
+
+import numpy as np
+from pyproj import Transformer
+from scipy.spatial import cKDTree
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 OUT_DIR = Path(__file__).resolve().parent.parent / "data" / "processed"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-BASE_PATH = RAW_DIR / "sangga_busan_202212.csv"
-COMPARE_PATH = RAW_DIR / "sangga_busan_202312.csv"
-OUT_PATH = OUT_DIR / "sangga_labeled_202212_202312.csv"
+RAW_NAME_TEMPLATE = "상가(상권)정보_부산_{period}.csv"
+
+PAIRS = [
+    ("202212", "202312"),  # 학습: 2022 관측 -> 2023 생존
+    ("202312", "202412"),  # 검증: 2023 관측 -> 2024 생존
+    ("202412", "202512"),  # 테스트: 2024 관측 -> 2025 생존
+]
 
 KEEP_COLUMNS = [
-    "상가업소번호", "상호명",
+    "상가업소번호", "상호명", "지점명",
     "상권업종대분류명", "상권업종중분류명", "상권업종소분류명",
     "시군구명", "행정동명", "법정동명",
     "도로명주소", "경도", "위도",
 ]
+LABEL_COLUMNS = ["survived", "라벨보정", "매칭상가업소번호", "매칭거리m"]
+
+MATCH_RADIUS_M = 50
+NAME_SIMILARITY = 0.8
+
+_transformer = Transformer.from_crs("EPSG:4326", "EPSG:5179", always_xy=True)
+
+# PRD 7.3.1 (4)에서 확인된 한글<->영문 표기 4건
+ALIAS_MAP = {
+    "CU": "씨유",
+    "GS25": "지에스25",
+    "BBQ": "비비큐",
+    "BHC": "비에이치씨",
+}
+_SPECIAL_CHARS_RE = re.compile(r"[\s()\[\]·\-_,.]")
 
 
-def load_rows(path):
+def normalize_name(raw_name):
+    name = raw_name.strip().upper()
+    for eng, kor in ALIAS_MAP.items():
+        name = name.replace(eng, kor)
+    return _SPECIAL_CHARS_RE.sub("", name)
+
+
+def load_rows(period):
+    path = RAW_DIR / RAW_NAME_TEMPLATE.format(period=period)
     with open(path, encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        return list(reader)
+        return list(csv.DictReader(f))
 
 
-def main():
-    base_rows = load_rows(BASE_PATH)
-    compare_rows = load_rows(COMPARE_PATH)
+def to_xy(rows):
+    xs, ys = _transformer.transform([float(r["경도"]) for r in rows], [float(r["위도"]) for r in rows])
+    return np.column_stack([xs, ys])
+
+
+def is_same_store(closed, candidate):
+    n0, n1 = normalize_name(closed["상호명"]), normalize_name(candidate["상호명"])
+    if not n0 or not n1:
+        return False
+    if SequenceMatcher(None, n0, n1).ratio() >= NAME_SIMILARITY:
+        return True
+    short, long_ = sorted([n0, n1], key=len)
+    return (
+        len(short) >= 2
+        and long_.startswith(short)
+        and closed["도로명주소"] == candidate["도로명주소"]
+        and closed["상권업종대분류명"] == candidate["상권업종대분류명"]
+    )
+
+
+def find_reregistered(closed_rows, new_rows):
+    """폐업으로 보이는 점포 -> (새 번호 점포, 거리m). 같은 가게 후보가 여럿이면 가장 가까운 것."""
+    if not closed_rows or not new_rows:
+        return {}
+    new_xy = to_xy(new_rows)
+    tree = cKDTree(new_xy)
+    closed_xy = to_xy(closed_rows)
+    matches = {}
+    for row, point, neighbors in zip(closed_rows, closed_xy, tree.query_ball_point(closed_xy, MATCH_RADIUS_M)):
+        best = None
+        for j in neighbors:
+            if is_same_store(row, new_rows[j]):
+                dist = float(np.hypot(*(point - new_xy[j])))
+                if best is None or dist < best[1]:
+                    best = (new_rows[j], dist)
+        if best:
+            matches[row["상가업소번호"]] = best
+    return matches
+
+
+def build_pair(base_period, compare_period):
+    base_rows = load_rows(base_period)
+    compare_rows = load_rows(compare_period)
+    base_ids = {r["상가업소번호"] for r in base_rows}
     compare_ids = {r["상가업소번호"] for r in compare_rows}
 
-    with open(OUT_PATH, "w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=KEEP_COLUMNS + ["survived"])
-        writer.writeheader()
-        survived_count = 0
-        closed_count = 0
-        for row in base_rows:
-            survived = 1 if row["상가업소번호"] in compare_ids else 0
-            survived_count += survived
-            closed_count += 1 - survived
-            out_row = {col: row.get(col, "") for col in KEEP_COLUMNS}
-            out_row["survived"] = survived
-            writer.writerow(out_row)
+    closed_rows = [r for r in base_rows if r["상가업소번호"] not in compare_ids]
+    new_rows = [r for r in compare_rows if r["상가업소번호"] not in base_ids]
+    reregistered = find_reregistered(closed_rows, new_rows)
 
-    total = survived_count + closed_count
-    print(f"총 {total}건 라벨링 완료 -> {OUT_PATH}")
-    print(f"생존 {survived_count}건 ({survived_count/total:.1%}) / 폐업 {closed_count}건 ({closed_count/total:.1%})")
-
-    print("\n[업종대분류별 폐업률 상위 5]")
-    from collections import defaultdict
+    out_path = OUT_DIR / f"sangga_labeled_{base_period}_{compare_period}.csv"
     cat_total = defaultdict(int)
     cat_closed = defaultdict(int)
-    for row in base_rows:
-        cat = row["상권업종대분류명"]
-        cat_total[cat] += 1
-        if row["상가업소번호"] not in compare_ids:
-            cat_closed[cat] += 1
+    with open(out_path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=KEEP_COLUMNS + LABEL_COLUMNS)
+        writer.writeheader()
+        for row in base_rows:
+            out_row = {col: row.get(col, "") for col in KEEP_COLUMNS}
+            sid = row["상가업소번호"]
+            if sid in compare_ids:
+                out_row.update(survived=1, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
+            elif sid in reregistered:
+                match, dist = reregistered[sid]
+                out_row.update(survived=1, 라벨보정="ID재등록",
+                               매칭상가업소번호=match["상가업소번호"], 매칭거리m=f"{dist:.0f}")
+            else:
+                out_row.update(survived=0, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
+            writer.writerow(out_row)
+            cat = row["상권업종대분류명"]
+            cat_total[cat] += 1
+            cat_closed[cat] += 1 - out_row["survived"]
+
+    total = len(base_rows)
+    closed = sum(cat_closed.values())
+    print(f"[{base_period} -> {compare_period}] 총 {total}건 라벨링 완료 -> {out_path}")
+    print(f"  번호 소멸 {len(closed_rows)}건 중 ID재등록으로 생존 보정 {len(reregistered)}건 "
+          f"({len(reregistered)/len(closed_rows):.1%})")
+    print(f"  최종 생존 {total - closed}건 ({(total - closed)/total:.1%}) / 폐업 {closed}건 ({closed/total:.1%})")
     rates = sorted(
         ((cat, cat_closed[cat] / cat_total[cat], cat_total[cat]) for cat in cat_total if cat_total[cat] >= 500),
         key=lambda x: -x[1],
     )
+    print("  [업종대분류별 폐업률 상위 5]")
     for cat, rate, n in rates[:5]:
-        print(f"  {cat}: {rate:.1%} (표본 {n}건)")
+        print(f"    {cat}: {rate:.1%} (표본 {n}건)")
+    print()
+
+
+def main():
+    for base_period, compare_period in PAIRS:
+        build_pair(base_period, compare_period)
 
 
 if __name__ == "__main__":

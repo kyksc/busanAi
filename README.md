@@ -33,6 +33,25 @@ scripts/          데이터 파이프라인 스크립트
 - `notebooks/*.ipynb`는 JSON이라 머지 충돌 복구가 어렵다.
   파일명에 담당자를 넣어 1인 1파일로 쓴다. (예: `03_model_홍길동.ipynb`)
 
+### 데이터 파이프라인
+
+`data/raw/`에 필요한 원본(모두 data.go.kr, 각 스크립트 docstring에 파일명 명시):
+상가(상권)정보 부산 2020-12 ~ 2025-12, 주민등록 성별연령별 인구·세대원수별 세대수(2022~2024 12월),
+도시철도역사정보 표준데이터, 부산교통공사 역별 수송실적(2022~2024).
+
+```
+pip install -r requirements.txt
+cd scripts
+python build_labels.py         # 생존/폐업 라벨 (학습·검증·테스트 3쌍)
+python filter_industries.py    # 4업종 필터
+python spatial_features.py     # 반경 300m 경쟁 피처
+python franchise_features.py   # 프랜차이즈 여부 + 수작업 검수 샘플
+python trend_features.py       # 동/업종 점포 증감률 (T-1 -> T)
+python population_features.py  # 인구 피처 5종
+python access_features.py      # 최근접역거리·역이용객수·대로변여부
+python build_dataset.py        # data/processed/{train,val,test}.parquet
+```
+
 ---
 
 ## 브랜치 전략
