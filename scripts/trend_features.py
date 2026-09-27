@@ -28,6 +28,8 @@ INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
 RAW_NAME_TEMPLATE = "상가(상권)정보_부산_{period}.csv"
 
 PREV_PERIOD = {
+    "202012": "201912",
+    "202112": "202012",
     "202212": "202112",
     "202312": "202212",
     "202412": "202312",

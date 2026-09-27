@@ -17,7 +17,7 @@ from build_labels import PAIRS
 INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
 OUT_DIR = Path(__file__).resolve().parent.parent / "data" / "processed"
 
-SPLIT_NAMES = {"202212": "train", "202312": "val", "202412": "test"}
+SPLIT_NAMES = {"202012": "train_2020", "202112": "train_2021", "202212": "train", "202312": "val", "202412": "test"}
 
 LABEL = "survived"
 

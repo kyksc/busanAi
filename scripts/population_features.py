@@ -18,8 +18,12 @@
 (예: 강서구 신호동은 2023년 분동이라 2022-12 인구통계에 없다. 상가정보 원본은
 2025년에 재발행되며 최신 행정동으로 소급 표기되어 있어 이런 불일치가 생긴다.)
 
-입력: data/raw/주민등록_성별연령별인구_행정동_{T}31.csv   (전국, CP949)
-      data/raw/주민등록_세대원수별세대수_행정동_{T}31.csv  (전국, CP949)
+입력: data/raw/주민등록_성별연령별인구_행정동_{T}31.csv   (전국, CP949, 2022~)
+      data/raw/주민등록_세대원수별세대수_행정동_{T}31.csv  (전국, CP949, 2022~)
+      data/raw/KOSIS_인구5세별_행정동_202012_202112.csv    (부산만, CP949, 2020~2021 대체 출처)
+        data.go.kr 이력은 2022-02부터만 있어 2020-12/2021-12는 KOSIS(DT_1B04005N)로 받았다.
+        시군구명 컬럼이 없고 "구 총계행 -> 그 구의 동 목록" 순서로만 구분되어 있어 순서를 따라간다.
+        세대수는 이 표에 없어 2020-12/2021-12는 1인가구비율/세대당인구가 결측이다.
       data/interim/sangga_4industries_trend_{T}_{비교}.csv
 출력: data/interim/sangga_4industries_pop_{T}_{비교}.csv
 """
@@ -36,6 +40,13 @@ POP_TEMPLATE = "주민등록_성별연령별인구_행정동_{period}31.csv"
 HH_TEMPLATE = "주민등록_세대원수별세대수_행정동_{period}31.csv"
 SIDO = "부산광역시"
 
+KOSIS_POP_PATH = RAW_DIR / "KOSIS_인구5세별_행정동_202012_202112.csv"
+KOSIS_PERIOD_COL = {"202012": "2020.12 월", "202112": "2021.12 월"}
+GU_NAMES = {
+    "중구", "서구", "동구", "영도구", "부산진구", "동래구", "남구", "북구",
+    "해운대구", "사하구", "금정구", "강서구", "연제구", "수영구", "사상구", "기장군",
+}
+
 _NUMBERED_DONG_RE = re.compile(r"제(\d+동)$")
 
 
@@ -47,7 +58,37 @@ def to_int(value):
     return int(value.replace(",", "").strip() or 0)
 
 
+def load_population_kosis(period):
+    """KOSIS 5세별 인구(부산만, 2020-12/2021-12)를 읽는다. 시군구명이 없어 행 순서로 구를 따라간다."""
+    value_col = KOSIS_PERIOD_COL[period]
+    totals = {}  # (구, 동) -> {age_band: total}
+    with open(KOSIS_POP_PATH, encoding="cp949", newline="") as f:
+        reader = csv.DictReader(f)
+        current_gu = None
+        for row in reader:
+            region = row["행정구역(동읍면)별"].strip()
+            if region == SIDO:
+                continue
+            if region in GU_NAMES:
+                current_gu = region
+                continue
+            if row["항목"] != "총인구수[명]" or current_gu is None:
+                continue
+            key = (current_gu, normalize_jumin_dong(region))
+            totals.setdefault(key, {})[row["5세별"].strip()] = to_int(row[value_col])
+
+    result = {}
+    for key, bands in totals.items():
+        age20 = sum(bands.get(f"{a} - {a+4}세", 0) for a in (20, 25))
+        age3040 = sum(bands.get(f"{a} - {a+4}세", 0) for a in (30, 35, 40, 45))
+        result[key] = {"total": bands.get("계", 0), "age20": age20, "age3040": age3040}
+    return result
+
+
 def load_population(period):
+    if period in KOSIS_PERIOD_COL:
+        return load_population_kosis(period)
+
     path = RAW_DIR / POP_TEMPLATE.format(period=period)
     result = {}
     with open(path, encoding="cp949", newline="") as f:
@@ -71,6 +112,8 @@ def load_population(period):
 
 def load_households(period):
     path = RAW_DIR / HH_TEMPLATE.format(period=period)
+    if not path.exists():
+        return {}  # 2020-12/2021-12는 세대수 원본을 아직 못 구함 (1인가구비율/세대당인구 결측 처리)
     result = {}
     with open(path, encoding="cp949", newline="") as f:
         reader = csv.DictReader(f)
@@ -107,16 +150,15 @@ def build_pair(base_period, compare_period):
         key = (row["시군구명"], row["행정동명"])
         pop = population.get(key)
         hh = households.get(key)
-        if pop is None or hh is None:
+        if pop is None or (hh is None and households):
+            # households가 통째로 없는 시점(2020-12/2021-12)은 동 매칭 실패로 취급하지 않는다.
             missing.add(key)
-            for c in new_cols:
-                row[c] = ""
-            continue
-        row["동총인구"] = pop["total"]
-        row["20대비율"] = ratio(pop["age20"], pop["total"])
-        row["30-40대비율"] = ratio(pop["age3040"], pop["total"])
-        row["1인가구비율"] = ratio(hh["single"], hh["households"])
-        row["세대당인구"] = ratio(pop["total"], hh["households"])
+
+        row["동총인구"] = pop["total"] if pop else ""
+        row["20대비율"] = ratio(pop["age20"], pop["total"]) if pop else ""
+        row["30-40대비율"] = ratio(pop["age3040"], pop["total"]) if pop else ""
+        row["1인가구비율"] = ratio(hh["single"], hh["households"]) if hh else ""
+        row["세대당인구"] = ratio(pop["total"], hh["households"]) if (pop and hh) else ""
 
     with open(out_path, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)

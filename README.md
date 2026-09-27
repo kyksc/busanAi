@@ -35,21 +35,34 @@ scripts/          데이터 파이프라인 스크립트
 
 ### 데이터 파이프라인
 
-`data/raw/`에 필요한 원본(모두 data.go.kr, 각 스크립트 docstring에 파일명 명시):
-상가(상권)정보 부산 2020-12 ~ 2025-12, 주민등록 성별연령별 인구·세대원수별 세대수(2022~2024 12월),
-도시철도역사정보 표준데이터, 부산교통공사 역별 수송실적(2022~2024).
+`data/raw/`에 필요한 원본(각 스크립트 docstring에 파일명 명시):
+상가(상권)정보 부산 2019-12 ~ 2025-12(data.go.kr), 주민등록 성별연령별 인구·세대원수별 세대수
+2022~2024년 12월(data.go.kr, CP949), 도시철도역사정보 표준데이터, 부산교통공사 역별 수송실적
+2020~2024(data.go.kr).
+
+학습셋은 `train_2020`(2020-12→2021-12), `train_2021`(2021-12→2022-12), `train`(2022-12→2023-12),
+`val`(2023-12→2024-12), `test`(2024-12→2025-12) 5개 스플릿이다. 2020-12/2021-12는 코로나 기간이라
+폐업률이 낮게 나오니(4업종 5~13% vs 2022년 이후 11~19%) 학습에 섞을지는 모델 담당과 상의할 것.
+
+**2020-12·2021-12 인구는 data.go.kr 이력이 2022-02부터만 있어 KOSIS(DT_1B04005N, 행정구역(읍면동)별
+5세별 주민등록인구)로 대체했다** (`data/raw/KOSIS_인구5세별_행정동_202012_202112.csv`, CP949).
+**세대원수별 세대수는 이 두 시점엔 동 단위 통계 자체가 없다** — jumin.mois.go.kr도 "법정동별 통계는
+2022년 10월부터 조회 가능"이라 명시하고 있고, KOSIS 인구총조사는 5년 주기(2020/2025)라 2021년이 없다.
+그래서 `train_2020`/`train_2021`은 **1인가구비율·세대당인구가 결측(NaN)**이다(동총인구·20대비율·
+30-40대비율은 정상). `build_dataset.py`가 결측을 채우지 않고 그대로 두므로 XGBoost 쪽에서 인지하고
+쓰면 된다.
 
 ```
 pip install -r requirements.txt
 cd scripts
-python build_labels.py         # 생존/폐업 라벨 (학습·검증·테스트 3쌍)
+python build_labels.py         # 생존/폐업 라벨 (5개 스플릿)
 python filter_industries.py    # 4업종 필터
 python spatial_features.py     # 반경 300m 경쟁 피처
 python franchise_features.py   # 프랜차이즈 여부 + 수작업 검수 샘플
 python trend_features.py       # 동/업종 점포 증감률 (T-1 -> T)
 python population_features.py  # 인구 피처 5종
 python access_features.py      # 최근접역거리·역이용객수·대로변여부
-python build_dataset.py        # data/processed/{train,val,test}.parquet
+python build_dataset.py        # data/processed/{train_2020,train_2021,train,val,test}.parquet
 ```
 
 ---
