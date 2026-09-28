@@ -13,6 +13,8 @@ venv/
 node_modules/
 dist/
 .vite/
+/.next/
+next-env.d.ts
 
 # ─────────────────────────────────────────────
 # 비밀키 (PRD 10장) — 절대 커밋 금지
@@ -40,6 +42,7 @@ data/processed/*
 model/*
 !model/.gitkeep
 !model/features.json
+!model/CLAUDE.md
 
 # ─────────────────────────────────────────────
 # OS / IDE
