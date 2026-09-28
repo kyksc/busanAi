@@ -1,6 +1,8 @@
+import { motion } from 'motion/react'
 import { Link, useSearchParams } from 'react-router'
 import ScoreCard from '../components/ScoreCard'
 import { getHistory, type HistoryItem } from '../lib/history'
+import { rise, stagger } from '../lib/transitions'
 
 export default function ComparePage() {
   const [params] = useSearchParams()
@@ -29,9 +31,14 @@ export default function ComparePage() {
   return (
     <div className="mx-auto max-w-6xl p-4">
       <h1 className="mb-4 text-xl font-bold text-fg">비교하기</h1>
-      <div className={`grid gap-4 ${items.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+      <motion.div
+        className={`grid gap-4 ${items.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}
+        variants={stagger(0.1)}
+        initial="hidden"
+        animate="show"
+      >
         {items.map((h) => (
-          <div key={h.id} className="space-y-3">
+          <motion.div key={h.id} className="space-y-3" variants={rise}>
             <div className={h.prediction.score === best ? 'rounded-[22px] ring-1 ring-accent/60' : ''}>
               <ScoreCard prediction={h.prediction} />
             </div>
@@ -40,9 +47,9 @@ export default function ComparePage() {
             <Link to={`/result/${h.id}`} className="block text-center text-sm text-accent underline underline-offset-4">
               세부 분석 보기
             </Link>
-          </div>
+          </motion.div>
         ))}
-      </div>
+      </motion.div>
     </div>
   )
 }

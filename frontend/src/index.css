@@ -25,6 +25,26 @@
   --color-accent: var(--accent);
 }
 
+/* 홈 "Business Garden" 전용 팔레트와 글꼴 (bg-garden-cream, font-display 등) */
+@theme {
+  --color-garden-deep: #0e3429;
+  --color-garden-leaf: #1f6e55;
+  --color-garden-cream: #f5f0e4;
+  --color-garden-sun: #f4c744;
+  --color-garden-rose: #ed756c;
+  --color-garden-sky: #9bc2d3;
+  --color-garden-clay: #bd6e4a;
+  --font-display: "Fraunces", serif;
+  --font-garden: "DM Sans", sans-serif;
+  --font-dm-mono: "DM Mono", monospace;
+}
+
+/* 홈 캔버스 위에 얹는 종이 질감 */
+.garden-wash {
+  opacity: .19;
+  background-image: url("data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)' opacity='.46'/%3E%3C/svg%3E");
+}
+
 body {
   background: var(--bg);
   color: var(--text);
@@ -35,7 +55,8 @@ body {
   border-radius: 22px;
   border: 1px solid var(--line);
   background: var(--surface);
-  backdrop-filter: blur(20px);
+  /* backdrop-filter는 뒤 배경이 움직이는 동안 매 프레임 다시 흐리게 계산된다.
+     배경이 이미 부드러운 그라디언트라 흐림 차이가 거의 없어 카드에는 쓰지 않는다 (헤더·입력창만 사용) */
 }
 
 /* ── 우주 배경 (components/SpaceBackground.tsx) ───────────── */
@@ -48,7 +69,8 @@ body {
   background: var(--bg);
 }
 
-/* 성운: 채도 낮은 남색·청록 + 옅은 은하수 띠. 아주 천천히 흐른다 */
+/* 성운: 채도 낮은 남색·청록 + 옅은 은하수 띠. 아주 천천히 흐른다.
+   그라디언트 자체가 충분히 부드러워 filter: blur는 쓰지 않는다 (움직이는 큰 레이어에 blur를 걸면 매 프레임 GPU 비용) */
 .space__nebula {
   position: absolute;
   inset: -20%;
@@ -58,7 +80,6 @@ body {
     radial-gradient(38% 30% at 84% 30%, rgba(40, 116, 138, .09), transparent 70%),
     radial-gradient(55% 40% at 60% 88%, rgba(64, 84, 126, .12), transparent 70%),
     radial-gradient(24% 20% at 42% 56%, rgba(176, 150, 120, .035), transparent 70%);
-  filter: blur(60px);
   will-change: transform;
   animation: nebula-drift 90s ease-in-out infinite alternate;
 }
@@ -71,8 +92,8 @@ body {
 .space__grain {
   position: absolute;
   inset: 0;
-  opacity: .05;
-  mix-blend-mode: overlay;
+  /* mix-blend-mode는 뒤 레이어가 움직일 때마다 전체 화면을 다시 합성하므로 일반 합성 + 낮은 투명도로 */
+  opacity: .035;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -84,4 +105,30 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .space * { animation: none !important; }
+}
+
+/* 홈 로고가 천천히 둥실 떠 있는 효과 (등장 애니메이션은 Motion이 담당) */
+.logo-float {
+  animation: logo-float 5s ease-in-out 1s infinite;
+}
+
+@keyframes logo-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-float { animation: none; }
+}
+
+/* 카카오맵 위 동 이름 라벨 (MapPanel의 CustomOverlay) */
+.map-label {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #16161A;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
 }

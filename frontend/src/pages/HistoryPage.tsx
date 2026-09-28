@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { loadHistory, removeHistory } from '../lib/history'
+import { EASE } from '../lib/transitions'
 
 const MAX_COMPARE = 3
 
@@ -53,11 +55,21 @@ export default function HistoryPage() {
         </div>
       ) : (
         <ul className="space-y-2">
-          {items.map((h) => {
+          <AnimatePresence initial={false}>
+          {items.map((h, i) => {
             const checked = selected.includes(h.id)
             const disabled = !checked && selected.length >= MAX_COMPARE
             return (
-              <li key={h.id} className="panel flex items-center gap-3 p-4">
+              // layout: 항목이 삭제되면 아래 항목들이 부드럽게 올라와 빈자리를 채운다
+              <motion.li
+                key={h.id}
+                layout
+                className="panel flex items-center gap-3 p-4"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE, delay: i * 0.04 } }}
+                exit={{ opacity: 0, x: -16, transition: { duration: 0.2 } }}
+                transition={{ layout: { duration: 0.35, ease: EASE } }}
+              >
                 <input
                   type="checkbox"
                   checked={checked}
@@ -82,9 +94,10 @@ export default function HistoryPage() {
                 >
                   삭제
                 </button>
-              </li>
+              </motion.li>
             )
           })}
+          </AnimatePresence>
         </ul>
       )}
     </div>

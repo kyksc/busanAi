@@ -1,3 +1,4 @@
+import { motion } from 'motion/react'
 import { useState, type FormEvent } from 'react'
 
 export default function InputBar({ onSend }: { onSend: (text: string) => void }) {
@@ -20,13 +21,15 @@ export default function InputBar({ onSend }: { onSend: (text: string) => void })
           placeholder="동네와 업종을 입력하세요"
           className="flex-1 rounded-full border border-line bg-surface px-4 py-2.5 text-[15px] text-fg placeholder:text-sub focus:border-sub focus:outline-none"
         />
-        <button
+        <motion.button
           type="submit"
           disabled={!input.trim()}
           className="rounded-full bg-fg px-5 py-2.5 text-[15px] font-medium text-bg disabled:opacity-30"
+          whileTap={input.trim() ? { scale: 0.94 } : undefined}
+          transition={{ type: 'spring', stiffness: 500, damping: 26 }}
         >
           전송
-        </button>
+        </motion.button>
       </div>
     </form>
   )

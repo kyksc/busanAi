@@ -1,6 +1,8 @@
-import { Link, NavLink, Outlet } from 'react-router'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { Link, NavLink, useLocation, useOutlet } from 'react-router'
+import { EASE } from '../lib/transitions'
 import SpaceBackground from './SpaceBackground'
-import wordmark from '../assets/bizu-wordmark.png'
+import wordmark from '../assets/bizu-wordmark.webp'
 
 const NAV = [
   { to: '/chat', label: '채팅' },
@@ -9,34 +11,67 @@ const NAV = [
 ]
 
 export default function Layout() {
+  const location = useLocation()
+  // AnimatePresence가 나가는 페이지를 잠시 붙잡고 있을 수 있도록 Outlet 대신 요소를 고정해 둔다
+  const outlet = useOutlet()
+  // 홈은 자체 캔버스 배경과 헤더를 쓰므로 공통 헤더·우주 배경을 숨긴다
+  const isHome = location.pathname === '/'
+
   return (
-    <div className="flex min-h-screen flex-col text-fg">
-      {/* 모든 페이지가 공유하는 고정 우주 배경. 헤더도 반투명이라 같은 배경이 이어져 보인다 */}
-      <SpaceBackground />
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-bg/40 px-6 py-4 backdrop-blur-xl">
-        <Link to="/" className="flex items-center gap-3">
-          <img src={wordmark} alt="BIZU" className="h-7 w-auto" />
-          <span className="hidden border-l border-line pl-3 text-sm text-sub sm:inline">부산 상권분석 AI</span>
-        </Link>
-        <nav className="flex gap-1">
-          {NAV.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              className={({ isActive }) =>
-                `rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                  isActive ? 'bg-white/10 text-fg' : 'text-sub hover:bg-white/5 hover:text-fg'
-                }`
-              }
+    // reducedMotion="user": OS에서 '동작 줄이기'를 켜면 이동·크기 애니메이션은 끄고 투명도만 남긴다
+    <MotionConfig reducedMotion="user">
+      <div className="flex min-h-screen flex-col text-fg">
+        {/* 모든 페이지가 공유하는 고정 우주 배경. 헤더도 반투명이라 같은 배경이 이어져 보인다 */}
+        {!isHome && <SpaceBackground />}
+        {!isHome && (
+          <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-bg/40 px-6 py-4 backdrop-blur-xl">
+            <Link to="/" className="flex items-center gap-3">
+              <img src={wordmark} alt="BIZU" width={743} height={288} className="h-7 w-auto" />
+              <span className="hidden border-l border-line pl-3 text-sm text-sub sm:inline">부산 상권분석 AI</span>
+            </Link>
+            <nav className="flex gap-1">
+              {NAV.map((n) => (
+                <NavLink
+                  key={n.to}
+                  to={n.to}
+                  className={({ isActive }) =>
+                    `relative isolate rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                      isActive ? 'text-fg' : 'text-sub hover:text-fg'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {/* 선택 표시 캡슐: layoutId가 같아서 메뉴 사이를 미끄러지듯 이동한다 */}
+                      {isActive && (
+                        <motion.span
+                          layoutId="nav-pill"
+                          className="absolute inset-0 -z-10 rounded-full bg-white/10"
+                          transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                        />
+                      )}
+                      {n.label}
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </nav>
+          </header>
+        )}
+        <main className="flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={location.pathname}
+              // 홈은 fixed 요소(캔버스·헤더)가 많아 transform이 걸리면 위치가 틀어지므로 투명도만 바꾼다
+              initial={{ opacity: 0, y: isHome ? 0 : 8 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE } }}
+              exit={{ opacity: 0, y: isHome ? 0 : -4, transition: { duration: 0.18, ease: 'easeIn' } }}
             >
-              {n.label}
-            </NavLink>
-          ))}
-        </nav>
-      </header>
-      <main className="flex-1">
-        <Outlet />
-      </main>
-    </div>
+              {outlet}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
+    </MotionConfig>
   )
 }

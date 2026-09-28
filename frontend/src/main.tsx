@@ -1,24 +1,24 @@
-import { StrictMode } from 'react'
+import { StrictMode, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import './index.css'
 import Layout from './components/Layout'
 import HomePage from './pages/HomePage'
-import ChatPage from './pages/ChatPage'
-import HistoryPage from './pages/HistoryPage'
-import ComparePage from './pages/ComparePage'
-import ResultPage from './pages/ResultPage'
 import NotFoundPage from './pages/NotFoundPage'
+
+// 홈 외의 페이지는 들어갈 때 받아온다. 특히 recharts(그래프)는 결과 페이지에서만 쓰므로 첫 화면에서 뺀다.
+const page = (load: () => Promise<{ default: ComponentType }>) => () =>
+  load().then((m) => ({ Component: m.default }))
 
 const router = createBrowserRouter([
   {
     element: <Layout />,
     children: [
       { path: '/', element: <HomePage /> },
-      { path: '/chat', element: <ChatPage /> },
-      { path: '/history', element: <HistoryPage /> },
-      { path: '/compare', element: <ComparePage /> },
-      { path: '/result/:id', element: <ResultPage /> },
+      { path: '/chat', lazy: page(() => import('./pages/ChatPage')) },
+      { path: '/history', lazy: page(() => import('./pages/HistoryPage')) },
+      { path: '/compare', lazy: page(() => import('./pages/ComparePage')) },
+      { path: '/result/:id', lazy: page(() => import('./pages/ResultPage')) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

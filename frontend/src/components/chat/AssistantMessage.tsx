@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { motion, type MotionStyle } from 'motion/react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { EASE } from '../../lib/transitions'
 import type { Answer } from './mock'
 import { CAPTIONS, K, T, ms, prefersReducedMotion } from './motion'
 import ReasonList from './ReasonList'
@@ -77,7 +79,15 @@ export default function AssistantMessage({ answer }: { answer: Answer }) {
   }, [phase])
 
   return (
-    <div className="assistant w-full max-w-[560px]" data-phase={phase} style={{ '--k': K } as CSSProperties}>
+    // 막대 등장만 Motion이 맡는다. 막대→카드 모프는 최종 폭 기준 높이 측정이 필요해서 CSS로 유지
+    <motion.div
+      className="assistant w-full max-w-[560px]"
+      data-phase={phase}
+      style={{ '--k': K } as MotionStyle}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, ease: EASE }}
+    >
       <div ref={shellRef} className={expanded ? 'morph is-card' : 'morph'} aria-busy={phase !== 'done'}>
         <div className="morph__content">
           <ScoreCard dong={answer.dong} industry={answer.industry} score={score} />
@@ -95,6 +105,6 @@ export default function AssistantMessage({ answer }: { answer: Answer }) {
           {CAPTIONS[caption]}
         </span>
       </div>
-    </div>
+    </motion.div>
   )
 }

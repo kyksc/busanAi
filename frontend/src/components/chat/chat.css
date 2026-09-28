@@ -15,7 +15,6 @@
   /* 막대 상태에도 테두리 자리를 미리 깔아 카드 전환 시 1px 튀는 것을 막는다 */
   border: 1px solid transparent;
   background: var(--surface);
-  backdrop-filter: blur(20px);
   transition:
     width var(--morph) var(--ease),
     height var(--morph) var(--ease),
