@@ -2,7 +2,7 @@ import { motion, useMotionValueEvent, useScroll } from 'motion/react'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import GardenCanvas from '../components/garden/GardenCanvas'
-import { STAGE_COUNT, spawnSuns, type Sun } from '../components/garden/scenes'
+import { STAGE_COUNT } from '../components/garden/scenes'
 import { EASE } from '../lib/transitions'
 
 const MotionLink = motion.create(Link)
@@ -68,7 +68,7 @@ const reveal = {
 
 export default function HomePage() {
   const targetRef = useRef(0)
-  const sunsRef = useRef<Sun[]>([])
+  const sunRequestsRef = useRef(0)
   const panelRefs = useRef<(HTMLElement | null)[]>([])
   const [active, setActive] = useState(0)
 
@@ -80,11 +80,11 @@ export default function HomePage() {
   })
 
   const goTo = (i: number) => panelRefs.current[i]?.scrollIntoView({ behavior: 'smooth' })
-  const addSun = () => sunsRef.current.push(...spawnSuns(window.innerWidth, window.innerHeight))
+  const addSun = () => sunRequestsRef.current++
 
   return (
     <div className="overflow-x-clip bg-garden-cream font-garden text-garden-deep">
-      <GardenCanvas targetRef={targetRef} sunsRef={sunsRef} />
+      <GardenCanvas targetRef={targetRef} sunRequestsRef={sunRequestsRef} />
       <div className="garden-wash pointer-events-none fixed inset-0 z-[1]" />
 
       {/* 홈 전용 헤더. multiply로 뒤 그림 색과 섞여 종이에 인쇄한 느낌 */}

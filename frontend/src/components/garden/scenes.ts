@@ -13,14 +13,6 @@ export const GARDEN = {
 
 type Pt = [number, number]
 
-export interface Sun {
-  x: number
-  y: number
-  vx: number
-  vy: number
-  r: number
-  life: number
-}
 
 const C = GARDEN
 const lerp = (a: number, b: number, n: number) => a + (b - a) * n
@@ -192,30 +184,175 @@ export function drawGarden(x: CanvasRenderingContext2D, W: number, H: number, pr
   SCENES[idx]?.(x, W, H, p, t)
 }
 
-/** "ADD A LITTLE SUN" 햇살 입자 */
-export function drawSuns(x: CanvasRenderingContext2D, suns: Sun[]): Sun[] {
-  const { dot } = painter(x)
-  const alive = suns.filter((s) => s.life > 0)
-  for (const s of alive) {
-    s.y -= s.vy
-    s.x += s.vx
-    s.life -= 0.012
-    dot([s.x, s.y], s.r, C.sun, Math.max(0, s.life))
-  }
-  x.globalAlpha = 1
-  return alive
+// ---------------------------------------------------------------------------
+// "ADD A LITTLE SUN" — 하늘에 작은 해가 떠서 식물에 빛을 내려 주고, 빛을 받은 식물이 따뜻해지며 살짝 자란다.
+
+interface SunOrb {
+  x: number
+  y: number
+  age: number // 프레임
+  emit: number // 빛 입자 방출 누적값
 }
 
-export function spawnSuns(W: number, H: number): Sun[] {
-  return Array.from({ length: 26 }, () => {
-    const a = Math.random() * Math.PI * 2
-    return {
-      x: W * 0.63 + (Math.random() - 0.5) * 120,
-      y: H * 0.56 + (Math.random() - 0.5) * 120,
-      vx: Math.cos(a) * 1.3,
-      vy: 1 + Math.random() * 2,
-      r: 2 + Math.random() * 4,
-      life: 1,
-    }
+interface Mote {
+  sx: number // 출발한 해의 위치
+  sy: number
+  age: number
+  dur: number // 식물에 닿기까지 걸리는 프레임
+  wobble: number // 경로 흔들림 위상
+}
+
+export interface Sunlight {
+  suns: SunOrb[]
+  motes: Mote[]
+  warmth: number // 0~1. 빛을 받을수록 오르고 서서히 식는다
+}
+
+const SUN_LIFE = 260 // 약 4초 (60fps)
+const MAX_SUNS = 4
+
+export const createSunlight = (): Sunlight => ({ suns: [], motes: [], warmth: 0 })
+
+// 장면별로 잎이 모여 있는 곳 — 빛이 향하는 지점. 장면 사이에서는 보간한다.
+const FOCUS: ((W: number, H: number) => Pt)[] = [
+  (W, H) => [W * 0.66, H * 0.67 - 10],
+  (W, H) => [W * 0.66, H * 0.58],
+  (W, H) => [W * 0.66, H * 0.75 - 200],
+  (W, H) => [W * 0.66, H * 0.72 - 230],
+  (W, H) => [W * 0.66, H * 0.78 - 260],
+]
+
+export function plantFocus(W: number, H: number, progress: number): Pt {
+  const lo = Math.max(0, Math.min(FOCUS.length - 1, Math.floor(progress)))
+  const hi = Math.min(FOCUS.length - 1, lo + 1)
+  const n = Math.max(0, Math.min(1, progress - lo))
+  const a = FOCUS[lo](W, H)
+  const b = FOCUS[hi](W, H)
+  return [lerp(a[0], b[0], n), lerp(a[1], b[1], n)]
+}
+
+/** 식물 위 하늘 어딘가에 해를 하나 띄운다. 이미 많으면 가장 오래된 해를 먼저 지게 한다 */
+export function addSun(state: Sunlight, W: number, H: number, progress: number) {
+  const [fx, fy] = plantFocus(W, H, progress)
+  const spread = Math.min(W * 0.22, 260)
+  state.suns.push({
+    x: Math.max(40, Math.min(W - 40, fx + (Math.random() - 0.35) * spread * 2)),
+    y: Math.max(70, fy - 190 - Math.random() * 110),
+    age: 0,
+    emit: 0,
   })
+  if (state.suns.length > MAX_SUNS) state.suns[0].age = Math.max(state.suns[0].age, SUN_LIFE - 40)
+}
+
+/** 해의 등장·퇴장 곡선 (0~1) */
+function envelope(age: number) {
+  const inn = Math.min(1, age / 28)
+  const out = Math.min(1, (SUN_LIFE - age) / 45)
+  return Math.max(0, Math.min(1 - (1 - inn) ** 3, out))
+}
+
+/** 따뜻해진 만큼 식물을 살짝 키운다. drawGarden을 이 안에서 호출한다 */
+export function withWarmth(x: CanvasRenderingContext2D, focus: Pt, warmth: number, draw: () => void) {
+  const k = 1 + 0.045 * warmth
+  x.save()
+  x.translate(focus[0], focus[1] + 120)
+  x.scale(k, k)
+  x.translate(-focus[0], -focus[1] - 120)
+  draw()
+  x.restore()
+}
+
+/** 해·빛줄기·빛 입자·식물 주변 온기를 그리고 상태를 한 프레임 진행한다 */
+export function drawSunlight(
+  x: CanvasRenderingContext2D,
+  state: Sunlight,
+  focus: Pt,
+  t: number,
+  reduced: boolean,
+) {
+  const { dot, line } = painter(x)
+  const [fx, fy] = focus
+
+  // 식물 주변 온기
+  if (state.warmth > 0.01) {
+    const r = 150 + 90 * state.warmth
+    const g = x.createRadialGradient(fx, fy, 0, fx, fy, r)
+    g.addColorStop(0, 'rgba(244, 199, 68, 0.38)')
+    g.addColorStop(1, 'rgba(244, 199, 68, 0)')
+    x.globalAlpha = state.warmth
+    x.fillStyle = g
+    x.fillRect(fx - r, fy - r, r * 2, r * 2)
+  }
+
+  for (const s of state.suns) {
+    const e = envelope(s.age)
+
+    // 해에서 식물로 내려가는 빛줄기 (끝으로 갈수록 넓어지는 옅은 부채꼴)
+    const ang = Math.atan2(fy - s.y, fx - s.x)
+    const nx = -Math.sin(ang)
+    const ny = Math.cos(ang)
+    const beam = x.createLinearGradient(s.x, s.y, fx, fy)
+    beam.addColorStop(0, 'rgba(244, 199, 68, 0.28)')
+    beam.addColorStop(1, 'rgba(244, 199, 68, 0.02)')
+    x.globalAlpha = e
+    x.fillStyle = beam
+    x.beginPath()
+    x.moveTo(s.x + nx * 8, s.y + ny * 8)
+    x.lineTo(fx + nx * 70, fy + ny * 70)
+    x.lineTo(fx - nx * 70, fy - ny * 70)
+    x.lineTo(s.x - nx * 8, s.y - ny * 8)
+    x.closePath()
+    x.fill()
+
+    // 해: 후광 + 천천히 도는 햇살 + 본체
+    const halo = x.createRadialGradient(s.x, s.y, 0, s.x, s.y, 46)
+    halo.addColorStop(0, 'rgba(244, 199, 68, 0.55)')
+    halo.addColorStop(1, 'rgba(244, 199, 68, 0)')
+    x.fillStyle = halo
+    x.fillRect(s.x - 46, s.y - 46, 92, 92)
+    const spin = reduced ? 0 : t * 0.012
+    const pulse = reduced ? 0 : Math.sin(t * 0.08 + s.x) * 2
+    for (let i = 0; i < 10; i++) {
+      const a = spin + (i / 10) * Math.PI * 2
+      const r0 = 17 * e
+      const r1 = (i % 2 ? 25 : 31) * e + pulse
+      line([s.x + Math.cos(a) * r0, s.y + Math.sin(a) * r0], [s.x + Math.cos(a) * r1, s.y + Math.sin(a) * r1], 2.5, C.sun, e)
+    }
+    dot([s.x, s.y], 12 * e, C.sun, e)
+
+    // 해가 떠 있는 동안 식물 쪽으로 빛 입자를 보낸다
+    if (!reduced && e > 0.6) {
+      s.emit += 0.35
+      while (s.emit >= 1) {
+        s.emit -= 1
+        state.motes.push({ sx: s.x, sy: s.y, age: 0, dur: 55 + Math.random() * 35, wobble: Math.random() * 6.28 })
+      }
+    }
+    // 동작 줄이기: 입자 대신 빛이 바로 스며든다
+    if (reduced && e > 0.6) state.warmth = Math.min(1, state.warmth + 0.006)
+    s.age++
+  }
+  state.suns = state.suns.filter((s) => s.age < SUN_LIFE)
+
+  // 빛 입자: 해 → 식물로 곡선을 그리며 내려가고, 닿으면 온기가 된다
+  const alive: Mote[] = []
+  for (const m of state.motes) {
+    m.age++
+    const n = m.age / m.dur
+    if (n >= 1) {
+      state.warmth = Math.min(1, state.warmth + 0.03)
+      continue
+    }
+    const ease = n * n * (3 - 2 * n)
+    const sway = Math.sin(n * Math.PI) * 26 * Math.sin(m.wobble + n * 4)
+    const px = lerp(m.sx, fx, ease) + sway
+    const py = lerp(m.sy, fy, ease)
+    const a = Math.sin(n * Math.PI)
+    dot([px, py], 2.2 + 1.6 * a, C.sun, 0.9 * a)
+    alive.push(m)
+  }
+  state.motes = alive
+
+  state.warmth *= 0.992
+  x.globalAlpha = 1
 }

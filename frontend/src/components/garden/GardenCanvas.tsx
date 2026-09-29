@@ -1,14 +1,14 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { drawGarden, drawSuns, type Sun } from './scenes'
+import { addSun, createSunlight, drawGarden, drawSunlight, plantFocus, withWarmth } from './scenes'
 
 interface Props {
   /** 목표 장면 위치(0~4). 스크롤이 바꾸고, 캔버스는 이 값을 부드럽게 따라간다 */
   targetRef: RefObject<number>
-  /** 햇살 입자 목록. 버튼이 여기에 추가하고 캔버스가 그리며 소모한다 */
-  sunsRef: RefObject<Sun[]>
+  /** "ADD A LITTLE SUN" 요청 수. 버튼이 올리고, 캔버스가 현재 장면 위치에 맞춰 해를 띄우며 소모한다 */
+  sunRequestsRef: RefObject<number>
 }
 
-export default function GardenCanvas({ targetRef, sunsRef }: Props) {
+export default function GardenCanvas({ targetRef, sunRequestsRef }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -22,6 +22,7 @@ export default function GardenCanvas({ targetRef, sunsRef }: Props) {
     let progress = targetRef.current
     let t = 0
     let raf = 0
+    const sunlight = createSunlight()
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio, 2)
@@ -35,8 +36,10 @@ export default function GardenCanvas({ targetRef, sunsRef }: Props) {
     const frame = () => {
       // 목표 장면을 지수적으로 따라가며 자라는 느낌을 낸다 (동작 줄이기면 더 빨리 도착)
       progress += (targetRef.current - progress) * (reduced ? 0.25 : 0.075)
-      drawGarden(x, W, H, progress, t)
-      sunsRef.current = drawSuns(x, sunsRef.current)
+      for (; sunRequestsRef.current > 0; sunRequestsRef.current--) addSun(sunlight, W, H, progress)
+      const focus = plantFocus(W, H, progress)
+      withWarmth(x, focus, sunlight.warmth, () => drawGarden(x, W, H, progress, t))
+      drawSunlight(x, sunlight, focus, t, reduced)
       t++
       raf = requestAnimationFrame(frame)
     }
@@ -49,7 +52,7 @@ export default function GardenCanvas({ targetRef, sunsRef }: Props) {
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', resize)
     }
-  }, [targetRef, sunsRef])
+  }, [targetRef, sunRequestsRef])
 
   return (
     <canvas
