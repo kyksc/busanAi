@@ -32,6 +32,7 @@ PRD 8.1 연도 기준 분할에 맞춰 생성한다:
 """
 import csv
 import re
+import unicodedata
 from collections import defaultdict
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -83,11 +84,12 @@ ALIAS_MAP = {
     "BBQ": "비비큐",
     "BHC": "비에이치씨",
 }
-_SPECIAL_CHARS_RE = re.compile(r"[\s()\[\]·\-_,.]")
+_SPECIAL_CHARS_RE = re.compile(r"[^0-9A-Z가-힣一-鿿]")
 
 
 def normalize_name(raw_name):
-    name = raw_name.strip().upper()
+    # 원본에 전각 문자가 섞여 있음 ("GS２５초량일신")
+    name = unicodedata.normalize("NFKC", raw_name).strip().upper()
     for eng, kor in ALIAS_MAP.items():
         name = name.replace(eng, kor)
     return _SPECIAL_CHARS_RE.sub("", name)

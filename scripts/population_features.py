@@ -14,9 +14,11 @@
 주민등록 쪽은 "구서제1동"처럼 번호 앞에 "제"를 붙이므로 그 표기만 제거한다
 ("거제1동"의 '제'는 동 이름 일부라 지우면 안 된다).
 
-행정동 분동·통폐합으로 T 시점 인구통계에 없는 동은 결측(빈 값)으로 남긴다.
-(예: 강서구 신호동은 2023년 분동이라 2022-12 인구통계에 없다. 상가정보 원본은
-2025년에 재발행되며 최신 행정동으로 소급 표기되어 있어 이런 불일치가 생긴다.)
+상가정보 원본은 최신 행정동으로 소급 표기되어 있어 T 시점 인구통계와 동 이름이 어긋날 수 있다.
+알려진 경우는 DONG_FALLBACK으로 T 시점 이름을 대신 찾는다.
+  - 강서구 신호동: 2023년 녹산동에서 분동. 그 전에는 녹산동 통계(신호동 포함)를 쓴다.
+  - 기장군 일광읍: KOSIS 2020~2021 표기는 일광면.
+그 밖에 인구통계에 없는 동은 결측(빈 값)으로 남긴다.
 
 입력: data/raw/주민등록_성별연령별인구_행정동_{T}31.csv   (전국, CP949, 2022~)
       data/raw/주민등록_세대원수별세대수_행정동_{T}31.csv  (전국, CP949, 2022~)
@@ -45,6 +47,11 @@ KOSIS_PERIOD_COL = {"202012": "2020.12 월", "202112": "2021.12 월"}
 GU_NAMES = {
     "중구", "서구", "동구", "영도구", "부산진구", "동래구", "남구", "북구",
     "해운대구", "사하구", "금정구", "강서구", "연제구", "수영구", "사상구", "기장군",
+}
+
+DONG_FALLBACK = {
+    ("강서구", "신호동"): ("강서구", "녹산동"),
+    ("기장군", "일광읍"): ("기장군", "일광면"),
 }
 
 _NUMBERED_DONG_RE = re.compile(r"제(\d+동)$")
@@ -148,8 +155,9 @@ def build_pair(base_period, compare_period):
     missing = set()
     for row in rows:
         key = (row["시군구명"], row["행정동명"])
-        pop = population.get(key)
-        hh = households.get(key)
+        lookup = key if key in population else DONG_FALLBACK.get(key, key)
+        pop = population.get(lookup)
+        hh = households.get(lookup)
         if pop is None or (hh is None and households):
             # households가 통째로 없는 시점(2020-12/2021-12)은 동 매칭 실패로 취급하지 않는다.
             missing.add(key)
