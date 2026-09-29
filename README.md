@@ -26,9 +26,8 @@ scripts/          데이터 파이프라인 스크립트
 
 - **대용량 파일은 git에 넣지 않는다.** 팀 공유는 외부 스토리지로.
   재현성은 데이터가 아니라 `scripts/`로 보장한다.
-- 예외: `data/processed/sangga_labeled_202212_202312.csv`
-  (2022-12 / 2023-12 스냅샷 대조로 만든 생존·폐업 라벨셋.
-  이미 이력에 있고 고정 산출물이라 추적을 유지한다.)
+- `data/processed/sangga_labeled_202212_202312.csv`는 예전에 예외로 추적했지만, 라벨 보정이 계속
+  바뀌어 고정 산출물이 아니게 되어 2026-09-29부터 추적하지 않는다. `build_labels.py`로 다시 만든다.
 - `.env`는 절대 커밋하지 않는다. `.env.example`만 올린다.
 - `notebooks/*.ipynb`는 JSON이라 머지 충돌 복구가 어렵다.
   파일명에 담당자를 넣어 1인 1파일로 쓴다. (예: `03_model_홍길동.ipynb`)
@@ -70,8 +69,16 @@ python franchise_features.py   # 프랜차이즈 여부 + 수작업 검수 샘�
 python trend_features.py       # 동/업종 점포 증감률 (T-1 -> T)
 python population_features.py  # 인구 피처 5종
 python access_features.py      # 최근접역거리·역이용객수·대로변여부
+python extra_features.py       # 추가 피처 후보 (앵커점포·병의원·학원·1층여부, PRD 7.3.2 ①)
+python new_openings.py         # 신규개업 여부 + docs/data/population_report.md
 python build_dataset.py        # data/processed/{train_2020,train_2021,train,val,test}.parquet
+
+python fetch_ftc_brands.py     # (선택) 공정위 브랜드 목록. .env에 FTC_BRAND_LIST_KEY 필요
 ```
+
+데이터 점검 문서: `docs/data/population_report.md`(전체 vs 신규 개업 모집단),
+`docs/data/leakage_checklist.md`(누수 체크리스트), `docs/data/franchise_review.md`(프랜차이즈 채점 결과),
+`docs/data/extra_features.md`(추가 피처 후보).
 
 ---
 
