@@ -19,9 +19,16 @@ PRD 8.1 연도 기준 분할에 맞춰 생성한다:
 이미 있던 번호와는 비교하지 않는다. 옆 건물의 같은 브랜드 다른 지점이 폐업 점포를 "살려내는"
 오매칭을 막기 위해서다.
 
-입력: data/raw/상가(상권)정보_부산_{기준시점}.csv
+3차 보정 (원본 발행 공백): 202212->202312 쌍에서 "폐업" 27,980건 중 4,867건(17.4%)이 상호·행정동·
+업종이 완전히 같은 채로 상가업소번호 그대로 202412에 재등장한다. 다른 쌍(202012->202112 등)은
+같은 방식으로 확인해도 0~1%만 재등장해 202312 원본 발행분 자체가 일부 누락됐던 것으로 보인다
+(202312 전체 행수 152,326건은 앞뒤 분기 160,678/161,440건보다 5% 적다). 비교시점에 없어진 번호가
+그다음 분기(비교시점+1) 원본에 그대로(같은 번호로) 다시 나타나면 발행 공백으로 보고 생존으로
+되돌린다. 2차 보정과 달리 상호 유사도가 아니라 번호 자체가 같아야 하므로 오매칭 여지가 없다.
+
+입력: data/raw/상가(상권)정보_부산_{기준시점}.csv, {비교시점+1}.csv
 출력: data/processed/sangga_labeled_{기준시점}_{비교시점}.csv
-      survived, 라벨보정(비어 있음 | ID재등록), 매칭상가업소번호, 매칭거리m
+      survived, 라벨보정(비어 있음 | ID재등록 | 발행공백), 매칭상가업소번호, 매칭거리m
 """
 import csv
 import re
@@ -46,6 +53,15 @@ PAIRS = [
     ("202312", "202412"),  # 검증: 2023 관측 -> 2024 생존
     ("202412", "202512"),  # 테스트: 2024 관측 -> 2025 생존
 ]
+
+# 비교시점 바로 다음 분기. 3차 보정(발행 공백 확인)에서만 쓴다.
+AFTER_COMPARE = {
+    "202112": "202212",
+    "202212": "202312",
+    "202312": "202412",
+    "202412": "202512",
+    "202512": "202606",
+}
 
 KEEP_COLUMNS = [
     "상가업소번호", "상호명", "지점명",
@@ -123,6 +139,12 @@ def find_reregistered(closed_rows, new_rows):
     return matches
 
 
+def load_ids(period):
+    path = RAW_DIR / RAW_NAME_TEMPLATE.format(period=period)
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return {row["상가업소번호"] for row in csv.DictReader(f)}
+
+
 def build_pair(base_period, compare_period):
     base_rows = load_rows(base_period)
     compare_rows = load_rows(compare_period)
@@ -132,6 +154,13 @@ def build_pair(base_period, compare_period):
     closed_rows = [r for r in base_rows if r["상가업소번호"] not in compare_ids]
     new_rows = [r for r in compare_rows if r["상가업소번호"] not in base_ids]
     reregistered = find_reregistered(closed_rows, new_rows)
+
+    after_period = AFTER_COMPARE[compare_period]
+    after_ids = load_ids(after_period)
+    gap_filled = {
+        r["상가업소번호"] for r in closed_rows
+        if r["상가업소번호"] not in reregistered and r["상가업소번호"] in after_ids
+    }
 
     out_path = OUT_DIR / f"sangga_labeled_{base_period}_{compare_period}.csv"
     cat_total = defaultdict(int)
@@ -148,6 +177,8 @@ def build_pair(base_period, compare_period):
                 match, dist = reregistered[sid]
                 out_row.update(survived=1, 라벨보정="ID재등록",
                                매칭상가업소번호=match["상가업소번호"], 매칭거리m=f"{dist:.0f}")
+            elif sid in gap_filled:
+                out_row.update(survived=1, 라벨보정="발행공백", 매칭상가업소번호=sid, 매칭거리m="0")
             else:
                 out_row.update(survived=0, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
             writer.writerow(out_row)
@@ -159,7 +190,8 @@ def build_pair(base_period, compare_period):
     closed = sum(cat_closed.values())
     print(f"[{base_period} -> {compare_period}] 총 {total}건 라벨링 완료 -> {out_path}")
     print(f"  번호 소멸 {len(closed_rows)}건 중 ID재등록으로 생존 보정 {len(reregistered)}건 "
-          f"({len(reregistered)/len(closed_rows):.1%})")
+          f"({len(reregistered)/len(closed_rows):.1%}), {after_period} 재등장(발행공백)으로 생존 보정 "
+          f"{len(gap_filled)}건 ({len(gap_filled)/len(closed_rows):.1%})")
     print(f"  최종 생존 {total - closed}건 ({(total - closed)/total:.1%}) / 폐업 {closed}건 ({closed/total:.1%})")
     rates = sorted(
         ((cat, cat_closed[cat] / cat_total[cat], cat_total[cat]) for cat in cat_total if cat_total[cat] >= 500),
