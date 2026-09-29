@@ -25,7 +25,7 @@ import numpy as np
 from pyproj import Transformer
 from scipy.spatial import cKDTree
 
-from build_labels import PAIRS, normalize_name
+from build_labels import PAIRS, duplicate_group_ids, normalize_name
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
@@ -64,12 +64,22 @@ def floor_flag(value):
 def build_pair(base_period, compare_period):
     snapshot = load_snapshot(base_period)
     by_id = {r["상가업소번호"]: r for r in snapshot}
+    # 중복 등록된 가게는 한 번만 센다. 대상 점포 자신이 중복 묶음의 다른 번호로 남아 있으면
+    # 아래 자기 제외가 안 되므로, 대상 점포가 속한 묶음 id로 비교한다.
+    gid_by_id = dict(zip(by_id, duplicate_group_ids(snapshot)))
+    seen = set()
+    unique = []
+    for r in snapshot:
+        if gid_by_id[r["상가업소번호"]] not in seen:
+            seen.add(gid_by_id[r["상가업소번호"]])
+            unique.append(r)
+    snapshot = unique
     groups = {
         "anchor": [r for r in snapshot if normalize_name(r["상호명"]).startswith(ANCHOR_BRANDS)],
         "clinic": [r for r in snapshot if in_category(r, CLINIC)],
         "academy": [r for r in snapshot if in_category(r, ACADEMY)],
     }
-    trees = {k: (cKDTree(to_xy(v)), {r["상가업소번호"] for r in v}) for k, v in groups.items()}
+    trees = {k: (cKDTree(to_xy(v)), {gid_by_id[r["상가업소번호"]] for r in v}) for k, v in groups.items()}
 
     in_path = INTERIM_DIR / f"sangga_4industries_access_{base_period}_{compare_period}.csv"
     out_path = INTERIM_DIR / f"sangga_4industries_extra_{base_period}_{compare_period}.csv"
@@ -84,7 +94,7 @@ def build_pair(base_period, compare_period):
         tree, ids = trees[key]
         counts = np.array([len(n) for n in tree.query_ball_point(points, RADIUS_M)])
         # 자기 자신이 그 그룹이면 제외 (4업종 중 앵커 브랜드는 투썸플레이스 카페)
-        return counts - np.array([r["상가업소번호"] in ids for r in rows], dtype=int)
+        return counts - np.array([gid_by_id[r["상가업소번호"]] in ids for r in rows], dtype=int)
 
     anchor_n, clinic_n, academy_n = count_within("anchor"), count_within("clinic"), count_within("academy")
     anchor_tree, anchor_ids = trees["anchor"]
@@ -92,7 +102,8 @@ def build_pair(base_period, compare_period):
     anchor_list = groups["anchor"]
 
     for i, row in enumerate(rows):
-        own = row["상가업소번호"] in anchor_ids and anchor_list[idxs[i][0]]["상가업소번호"] == row["상가업소번호"]
+        own_gid = gid_by_id[row["상가업소번호"]]
+        own = own_gid in anchor_ids and gid_by_id[anchor_list[idxs[i][0]]["상가업소번호"]] == own_gid
         row["반경300m_앵커점포수"] = anchor_n[i]
         row["최근접앵커거리"] = f"{dists[i][1] if own else dists[i][0]:.1f}"
         row["반경300m_병의원수"] = clinic_n[i]

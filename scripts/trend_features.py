@@ -20,7 +20,7 @@ import csv
 from collections import Counter
 from pathlib import Path
 
-from build_labels import PAIRS
+from build_labels import PAIRS, duplicate_group_ids, load_rows
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
@@ -37,16 +37,18 @@ PREV_PERIOD = {
 
 
 def count_by_dong(period):
-    """행정동별 전체 점포수, 행정동x업종소분류별 점포수를 센다."""
-    path = RAW_DIR / RAW_NAME_TEMPLATE.format(period=period)
+    """행정동별 전체 점포수, 행정동x업종소분류별 점포수를 센다. 중복 등록된 가게는 한 번만 센다."""
+    rows = load_rows(period)
     dong_total = Counter()
     dong_industry = Counter()
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            dong = row["행정동명"]
-            dong_total[dong] += 1
-            dong_industry[(dong, row["상권업종소분류명"])] += 1
+    seen = set()
+    for row, gid in zip(rows, duplicate_group_ids(rows)):
+        if gid in seen:
+            continue
+        seen.add(gid)
+        dong = row["행정동명"]
+        dong_total[dong] += 1
+        dong_industry[(dong, row["상권업종소분류명"])] += 1
     return dong_total, dong_industry
 
 

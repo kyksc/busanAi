@@ -4,6 +4,7 @@
 신규 개업(T) = T 스냅샷에 있고 직전 스냅샷(T-1)에 없던 점포. 단 다음은 신규가 아니다:
   - ID 재등록: T-1에서 사라진 점포가 T에 새 번호로 다시 등록된 경우 (build_labels 2차 보정과 같은 매칭)
   - 발행 공백 복귀: T-1에는 없지만 T-2에는 같은 번호로 있던 경우 (202312 원본 누락 -> 202412에서 "신규"처럼 보임)
+  - 기존 점포 중복등록: T-1부터 있던 가게와 T에서 중복 묶음(build_labels 4차 보정 규칙)인 새 번호
 202012는 T-2(201812) 원본이 없어 발행 공백 복귀 확인을 생략한다.
 
 신규 여부는 T-1, T-2, T 스냅샷만 쓰므로 누수 없이 피처로도 쓸 수 있다.
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from build_labels import PAIRS, find_reregistered, load_rows
+from build_labels import PAIRS, find_duplicate_groups, find_reregistered, load_rows
 
 ROOT = Path(__file__).resolve().parent.parent
 INTERIM_DIR = ROOT / "data" / "interim"
@@ -46,12 +47,21 @@ def new_opening_ids(period):
     vanished = [r for r in prev_rows if r["상가업소번호"] not in curr_ids]
     reregistered = {m["상가업소번호"] for m, _ in find_reregistered(vanished, appeared).values()}
 
+    # 이미 있던 가게를 다른 표기로 또 등록한 것 ("지에스25화명" 옆에 새로 생긴 "GS25화명")
+    duplicate_of_existing = set()
+    for group in find_duplicate_groups(curr_rows):
+        ids = [curr_rows[i]["상가업소번호"] for i in group]
+        if any(sid in prev_ids for sid in ids):
+            duplicate_of_existing.update(ids)
+
     new_ids = {
         r["상가업소번호"] for r in appeared
         if r["상가업소번호"] not in reregistered and r["상가업소번호"] not in prev2_ids
+        and r["상가업소번호"] not in duplicate_of_existing
     }
     stats = {"appeared": len(appeared), "reregistered": len(reregistered),
-             "gap_return": sum(1 for r in appeared if r["상가업소번호"] in prev2_ids), "new": len(new_ids)}
+             "gap_return": sum(1 for r in appeared if r["상가업소번호"] in prev2_ids),
+             "duplicate": sum(1 for r in appeared if r["상가업소번호"] in duplicate_of_existing), "new": len(new_ids)}
     return new_ids, stats
 
 
@@ -66,9 +76,10 @@ def main():
         df["split"] = SPLIT_NAMES[base]
         tables.append(df)
         notes.append(f"| {SPLIT_NAMES[base]} | {PREV[base]}→{base} | {stats['appeared']:,} | {stats['reregistered']:,} "
-                     f"| {stats['gap_return']:,} | {stats['new']:,} |")
+                     f"| {stats['gap_return']:,} | {stats['duplicate']:,} | {stats['new']:,} |")
         print(f"[T={base}] 부산 전체 새 번호 {stats['appeared']} -> 재등록 {stats['reregistered']}, "
-              f"발행공백 복귀 {stats['gap_return']}, 신규 개업 {stats['new']} / 4업종 신규 {df['신규개업'].sum()}")
+              f"발행공백 복귀 {stats['gap_return']}, 기존 점포 중복등록 {stats['duplicate']}, "
+              f"신규 개업 {stats['new']} / 4업종 신규 {df['신규개업'].sum()}")
 
     all_df = pd.concat(tables)
     order = list(SPLIT_NAMES.values())
@@ -77,12 +88,13 @@ def main():
         "",
         "`scripts/new_openings.py`로 생성. 4업종, 관측시점 T 기준, 생존 판정은 T+1년.",
         "",
-        "**신규 개업** = T-1 스냅샷에 없던 번호 중 ID 재등록·발행 공백 복귀를 뺀 점포.",
+        "**신규 개업** = T-1 스냅샷에 없던 번호 중 ID 재등록·발행 공백 복귀·기존 점포 중복등록을 뺀 점포.",
+        "(중복등록: T-1부터 있던 가게를 다른 표기로 또 등록한 것. 예: \"지에스25화명\" 옆의 새 번호 \"GS25화명\")",
         "",
         "## 1. 부산 전체(전 업종) 신규 판정 내역",
         "",
-        "| 스플릿 | 비교 | T-1에 없던 번호 | ID 재등록 | 발행공백 복귀 | 신규 개업 |",
-        "|---|---|---:|---:|---:|---:|",
+        "| 스플릿 | 비교 | T-1에 없던 번호 | ID 재등록 | 발행공백 복귀 | 기존 점포 중복등록 | 신규 개업 |",
+        "|---|---|---:|---:|---:|---:|---:|",
         *notes,
         "",
         "## 2. 4업종 합계",

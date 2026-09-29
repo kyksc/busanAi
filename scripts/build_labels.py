@@ -26,9 +26,19 @@ PRD 8.1 연도 기준 분할에 맞춰 생성한다:
 그다음 분기(비교시점+1) 원본에 그대로(같은 번호로) 다시 나타나면 발행 공백으로 보고 생존으로
 되돌린다. 2차 보정과 달리 상호 유사도가 아니라 번호 자체가 같아야 하므로 오매칭 여지가 없다.
 
+4차 보정 (같은 스냅샷 안 중복 등록): 한 가게가 번호 여러 개로 동시에 올라 있는 경우가 스냅샷마다
+4업종 140~190쌍 있다 ("지에스25화명"/"GS25화명", "지에스25중동"/"지에스25중동(상품권)"). 한쪽 등록만
+정리되면 가짜 폐업이 된다 (2022-12·2023-12 중복쌍의 38~41%가 "하나만 폐업"). 반경 10m, 같은 소분류,
+핵심 상호("상품권"·끝의 "점"을 뗀 정규화 상호)가 완전히 같으면 같은 가게로 묶는다.
+"동의대"/"동의대공대점"처럼 같은 건물의 다른 지점일 수 있는 접두 일치는 묶지 않는다. 둘 다 층정보가
+있고 층이 다르면("더카페" 3층/7층) 다른 가게로 본다. 2023-12 4업종 묶음 20개 검수 결과 모두 같은 가게.
+묶음은 대표 1건만 남기고(라벨이 가장 좋은 것 -> 기준시점 이전부터 있던 것 순), 묶음 중 하나라도
+생존이면 생존이다. 대표에 `라벨보정`이 없던 경우 "중복등록"으로 표시한다.
+
 입력: data/raw/상가(상권)정보_부산_{기준시점}.csv, {비교시점+1}.csv
 출력: data/processed/sangga_labeled_{기준시점}_{비교시점}.csv
-      survived, 라벨보정(비어 있음 | ID재등록 | 발행공백), 매칭상가업소번호, 매칭거리m
+      survived, 라벨보정(비어 있음 | ID재등록 | 발행공백 | 중복등록), 매칭상가업소번호, 매칭거리m,
+      중복등록수(묶음 크기, 중복 없으면 1)
 """
 import csv
 import re
@@ -55,6 +65,15 @@ PAIRS = [
     ("202412", "202512"),  # 테스트: 2024 관측 -> 2025 생존
 ]
 
+# 기준시점 직전 스냅샷. 4차 보정에서 중복 묶음 대표를 고를 때만 쓴다 (오래 있던 번호 우선).
+PREV_PERIOD = {
+    "202012": "201912",
+    "202112": "202012",
+    "202212": "202112",
+    "202312": "202212",
+    "202412": "202312",
+}
+
 # 비교시점 바로 다음 분기. 3차 보정(발행 공백 확인)에서만 쓴다.
 AFTER_COMPARE = {
     "202112": "202212",
@@ -70,10 +89,11 @@ KEEP_COLUMNS = [
     "시군구명", "행정동명", "법정동명",
     "도로명주소", "경도", "위도",
 ]
-LABEL_COLUMNS = ["survived", "라벨보정", "매칭상가업소번호", "매칭거리m"]
+LABEL_COLUMNS = ["survived", "라벨보정", "매칭상가업소번호", "매칭거리m", "중복등록수"]
 
 MATCH_RADIUS_M = 50
 NAME_SIMILARITY = 0.8
+DUPLICATE_RADIUS_M = 10
 
 _transformer = Transformer.from_crs("EPSG:4326", "EPSG:5179", always_xy=True)
 
@@ -85,6 +105,7 @@ ALIAS_MAP = {
     "BHC": "비에이치씨",
 }
 _SPECIAL_CHARS_RE = re.compile(r"[^0-9A-Z가-힣一-鿿]")
+_DUP_SUFFIX_RE = re.compile(r"(상품권|점)$")
 
 
 def normalize_name(raw_name):
@@ -93,6 +114,44 @@ def normalize_name(raw_name):
     for eng, kor in ALIAS_MAP.items():
         name = name.replace(eng, kor)
     return _SPECIAL_CHARS_RE.sub("", name)
+
+
+def duplicate_key(raw_name):
+    name = normalize_name(raw_name)
+    return _DUP_SUFFIX_RE.sub("", _DUP_SUFFIX_RE.sub("", name))
+
+
+def find_duplicate_groups(rows):
+    """같은 스냅샷 안 중복 등록 묶음 -> [행 인덱스 리스트] (2건 이상인 묶음만)."""
+    keys = [duplicate_key(r["상호명"]) for r in rows]
+    parent = list(range(len(rows)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, j in cKDTree(to_xy(rows)).query_pairs(r=DUPLICATE_RADIUS_M):
+        fi, fj = rows[i].get("층정보", "").strip(), rows[j].get("층정보", "").strip()
+        if fi and fj and fi != fj:
+            continue  # "더카페"(3층)/"더카페"(7층): 같은 건물 다른 가게
+        if keys[i] and keys[i] == keys[j] and rows[i]["상권업종소분류명"] == rows[j]["상권업종소분류명"]:
+            parent[root(i)] = root(j)
+    groups = defaultdict(list)
+    for i in range(len(rows)):
+        groups[root(i)].append(i)
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def duplicate_group_ids(rows):
+    """행마다 중복 묶음 id (중복 없으면 자기 번호). 이웃 점포 수를 셀 때 한 가게를 한 번만 세는 데 쓴다."""
+    gid = [r["상가업소번호"] for r in rows]
+    for group in find_duplicate_groups(rows):
+        head = min(rows[i]["상가업소번호"] for i in group)
+        for i in group:
+            gid[i] = head
+    return gid
 
 
 def load_rows(period):
@@ -164,36 +223,58 @@ def build_pair(base_period, compare_period):
         if r["상가업소번호"] not in reregistered and r["상가업소번호"] in after_ids
     }
 
+    out_rows = []
+    for row in base_rows:
+        out_row = {col: row.get(col, "") for col in KEEP_COLUMNS}
+        sid = row["상가업소번호"]
+        if sid in compare_ids:
+            out_row.update(survived=1, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
+        elif sid in reregistered:
+            match, dist = reregistered[sid]
+            out_row.update(survived=1, 라벨보정="ID재등록",
+                           매칭상가업소번호=match["상가업소번호"], 매칭거리m=f"{dist:.0f}")
+        elif sid in gap_filled:
+            out_row.update(survived=1, 라벨보정="발행공백", 매칭상가업소번호=sid, 매칭거리m="0")
+        else:
+            out_row.update(survived=0, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
+        out_row["중복등록수"] = 1
+        out_rows.append(out_row)
+
+    # 4차 보정: 중복 등록 묶음은 대표 1건만 남긴다
+    prev_ids = load_ids(PREV_PERIOD[base_period])
+    dropped = set()
+    revived = 0
+    for group in find_duplicate_groups(base_rows):
+        members = [out_rows[i] for i in group]
+        rep = max(members, key=lambda r: (r["survived"], r["라벨보정"] == "",
+                                          r["상가업소번호"] in prev_ids, r["상가업소번호"]))
+        if rep["survived"] and any(m["survived"] == 0 for m in members):
+            revived += sum(1 for m in members if m["survived"] == 0)
+        if not rep["라벨보정"]:
+            rep["라벨보정"] = "중복등록"
+        rep["중복등록수"] = len(group)
+        dropped.update(id(m) for m in members if m is not rep)
+    out_rows = [r for r in out_rows if id(r) not in dropped]
+
     out_path = OUT_DIR / f"sangga_labeled_{base_period}_{compare_period}.csv"
     cat_total = defaultdict(int)
     cat_closed = defaultdict(int)
     with open(out_path, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=KEEP_COLUMNS + LABEL_COLUMNS)
         writer.writeheader()
-        for row in base_rows:
-            out_row = {col: row.get(col, "") for col in KEEP_COLUMNS}
-            sid = row["상가업소번호"]
-            if sid in compare_ids:
-                out_row.update(survived=1, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
-            elif sid in reregistered:
-                match, dist = reregistered[sid]
-                out_row.update(survived=1, 라벨보정="ID재등록",
-                               매칭상가업소번호=match["상가업소번호"], 매칭거리m=f"{dist:.0f}")
-            elif sid in gap_filled:
-                out_row.update(survived=1, 라벨보정="발행공백", 매칭상가업소번호=sid, 매칭거리m="0")
-            else:
-                out_row.update(survived=0, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
-            writer.writerow(out_row)
-            cat = row["상권업종대분류명"]
-            cat_total[cat] += 1
-            cat_closed[cat] += 1 - out_row["survived"]
+        writer.writerows(out_rows)
+    for out_row in out_rows:
+        cat = out_row["상권업종대분류명"]
+        cat_total[cat] += 1
+        cat_closed[cat] += 1 - out_row["survived"]
 
-    total = len(base_rows)
+    total = len(out_rows)
     closed = sum(cat_closed.values())
     print(f"[{base_period} -> {compare_period}] 총 {total}건 라벨링 완료 -> {out_path}")
     print(f"  번호 소멸 {len(closed_rows)}건 중 ID재등록으로 생존 보정 {len(reregistered)}건 "
           f"({len(reregistered)/len(closed_rows):.1%}), {after_period} 재등장(발행공백)으로 생존 보정 "
           f"{len(gap_filled)}건 ({len(gap_filled)/len(closed_rows):.1%})")
+    print(f"  중복 등록 {len(dropped)}건 제거 (원본 {len(base_rows)}건), 그중 짝이 살아 있어 가짜 폐업이던 것 {revived}건")
     print(f"  최종 생존 {total - closed}건 ({(total - closed)/total:.1%}) / 폐업 {closed}건 ({closed/total:.1%})")
     rates = sorted(
         ((cat, cat_closed[cat] / cat_total[cat], cat_total[cat]) for cat in cat_total if cat_total[cat] >= 500),
