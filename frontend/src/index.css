@@ -50,6 +50,12 @@ body {
   color: var(--text);
 }
 
+/* 홈: 스크롤이 단계 사이에 멈추지 않고 항상 한 단계의 시작 위치에 붙는다.
+   HomePage가 마운트된 동안만 <html>에 붙인다 (다른 페이지는 자유 스크롤) */
+html.garden-snap {
+  scroll-snap-type: y mandatory;
+}
+
 /* 모든 페이지 공통 유리 패널 (채팅 답변 카드와 같은 반경·테두리) */
 @utility panel {
   border-radius: 22px;
