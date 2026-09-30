@@ -1,7 +1,7 @@
 """
 최종 학습셋을 parquet으로 만든다 (PRD 7.5 data/processed, 12장 5주차).
 
-입력: data/interim/sangga_4industries_extra_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
+입력: data/interim/sangga_4industries_history_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
 출력: data/processed/{train,val,test}.parquet
 
 피처는 PRD 7.3의 15개 + 프랜차이즈 여부 1개. 결측은 채우지 않고 NaN으로 둔다
@@ -53,14 +53,18 @@ FEATURES = {
     # 점포 특성
     "is_franchise": "프랜차이즈여부",
 }
-EXTRA_FEATURES = ["반경300m_앵커점포수", "최근접앵커거리", "반경300m_병의원수", "반경300m_학원수", "1층여부"]
+EXTRA_FEATURES = [
+    "반경300m_앵커점포수", "최근접앵커거리", "반경300m_병의원수", "반경300m_학원수", "1층여부",
+    "주소_과거1년_폐업수", "반경50m_과거1년_폐업수", "반경300m_동종_과거1년_폐업률",
+    "주소_과거1년_폐업률", "반경50m_과거1년_폐업률",
+]
 CATEGORICAL = ["업종", "구"]
 
 META = ["상가업소번호", "상호명", "지점명", "행정동명", "도로명주소", "경도", "위도", "최근접역명", "라벨보정"]
 
 
 def build_split(base_period, compare_period):
-    in_path = INTERIM_DIR / f"sangga_4industries_extra_{base_period}_{compare_period}.csv"
+    in_path = INTERIM_DIR / f"sangga_4industries_history_{base_period}_{compare_period}.csv"
     df = pd.read_csv(in_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
 
     out = df[META].copy()
