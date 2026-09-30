@@ -5,6 +5,10 @@
   인허가_영업연수    T 시점 기준 인허가일자로부터 지난 햇수. 상가정보로는 2019-12 이후만 추적되고
                      번호가 바뀌면 끊기지만, 인허가일자는 실제 개업 시점이다.
   인허가_시설면적    시설총규모(㎡). 휴게·일반음식점은 시설총규모, 미용업은 소재지면적, 담배소매업은 없음
+  인허가_다중이용업소  다중이용업소 여부 (음식점만. Y=1)
+  인허가_의자수      미용업만
+  인허가_1층         미용업 사용시작지상층이 1이면 1 (상가정보 층정보보다 훨씬 잘 채워져 있음)
+  (종사자수 컬럼은 음식점에서 거의 비어 있어 쓰지 않는다)
 
 업종별 후보 파일은 SOURCES에서 정한다. 편의점은 식품 인허가 대상이 아니라 담배소매업 지정과
 휴게음식점(업태 "편의점")으로 찾는다.
@@ -47,7 +51,7 @@ SOURCES = {
 }
 MATCH_RADIUS_M = 40
 NAME_SIMILARITY = 0.6
-NEW_COLS = ["인허가_매칭", "인허가_영업연수", "인허가_시설면적"]
+NEW_COLS = ["인허가_매칭", "인허가_영업연수", "인허가_시설면적", "인허가_다중이용업소", "인허가_의자수", "인허가_1층"]
 
 _tm_to_5179 = Transformer.from_crs("EPSG:5174", "EPSG:5179", always_xy=True)
 
@@ -61,7 +65,18 @@ def load_license(name):
     d["close"] = pd.to_datetime(d["폐업일자"], errors="coerce")
     area_col = next((c for c in ("시설총규모", "소재지면적") if c in d), None)
     d["area"] = pd.to_numeric(d[area_col], errors="coerce") if area_col else float("nan")
-    return d[["x", "y", "norm", "open", "close", "area"]]
+    d["multi"] = d["다중이용업소여부"].map({"Y": 1, "N": 0}) if "다중이용업소여부" in d else float("nan")
+    d["chairs"] = pd.to_numeric(d["의자수"], errors="coerce") if "의자수" in d else float("nan")
+    d["floor"] = pd.to_numeric(d["사용시작지상층"], errors="coerce") if "사용시작지상층" in d else float("nan")
+    d["kind"] = d["업태구분명"].fillna("") if "업태구분명" in d else ""
+    d["source"] = name
+    return d[["x", "y", "norm", "open", "close", "area", "multi", "chairs", "floor", "kind", "source"]]
+
+
+def fmt(value, positive_only=False):
+    if pd.isna(value) or (positive_only and value <= 0):
+        return ""
+    return f"{value:g}"
 
 
 def is_same_name(a, b):
@@ -102,7 +117,10 @@ def build_pair(base_period, compare_period, licenses):
             matched += 1
             row["인허가_매칭"] = 1
             row["인허가_영업연수"] = f"{(t - lic.open[j]).days / 365.25:.2f}"
-            row["인허가_시설면적"] = "" if pd.isna(lic.area[j]) or lic.area[j] <= 0 else f"{lic.area[j]:.1f}"
+            row["인허가_시설면적"] = fmt(round(lic.area[j], 1), positive_only=True)
+            row["인허가_다중이용업소"] = fmt(lic.multi[j])
+            row["인허가_의자수"] = fmt(lic.chairs[j], positive_only=True)
+            row["인허가_1층"] = "" if pd.isna(lic.floor[j]) or lic.floor[j] <= 0 else int(lic.floor[j] == 1)
         print(f"  [T={base_period}] {industry}: 매칭 {matched}/{len(targets)} ({matched / len(targets):.0%})")
 
     with open(out_path, "w", encoding="utf-8-sig", newline="") as f:

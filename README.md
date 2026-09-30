@@ -80,6 +80,7 @@ python access_features.py      # 최근접역거리·역이용객수·대로변�
 python extra_features.py       # 추가 피처 후보 (앵커점포·병의원·학원·1층여부, PRD 7.3.2 ①)
 python history_features.py     # 과거 폐업 이력 후보 (같은 주소·반경의 T-1 -> T 폐업 수/비율)
 python license_features.py     # 인허가 매칭·영업연수·시설면적 (편의점은 담배소매업으로 매칭)
+python license_history_features.py  # 인허가 기반 자리 장기 이력·주변 동종 흐름 (효과 없음, 기록용)
 python license_catalog.py      # (선택) data/raw/license 전체 카탈로그 -> docs/data/license_catalog.md
 python new_openings.py         # 신규개업 여부 + docs/data/population_report.md
 python build_dataset.py        # data/processed/{train_2020,train_2021,train,val,test}.parquet
