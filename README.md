@@ -37,7 +37,8 @@ scripts/          데이터 파이프라인 스크립트
 `data/raw/`에 필요한 원본(각 스크립트 docstring에 파일명 명시):
 상가(상권)정보 부산 2019-12 ~ 2025-12(data.go.kr), 주민등록 성별연령별 인구·세대원수별 세대수
 2022~2024년 12월(data.go.kr, CP949), 도시철도역사정보 표준데이터, 부산교통공사 역별 수송실적
-2020~2024(data.go.kr).
+2020~2024(data.go.kr), 행정안전부 인허가 부산 전체 195종 → `data/raw/license/{분야}_{업종}.csv`
+(CP949, https://file.localdata.go.kr 에서 부산광역시 전체 다운로드. 목록·용도는 `docs/data/license_catalog.md`).
 
 학습셋은 `train_2020`(2020-12→2021-12), `train_2021`(2021-12→2022-12), `train`(2022-12→2023-12),
 `val`(2023-12→2024-12), `test`(2024-12→2025-12) 5개 스플릿이다. 2020-12/2021-12는 코로나 기간이라
@@ -78,6 +79,8 @@ python population_features.py  # 인구 피처 5종
 python access_features.py      # 최근접역거리·역이용객수·대로변여부
 python extra_features.py       # 추가 피처 후보 (앵커점포·병의원·학원·1층여부, PRD 7.3.2 ①)
 python history_features.py     # 과거 폐업 이력 후보 (같은 주소·반경의 T-1 -> T 폐업 수/비율)
+python license_features.py     # 인허가 매칭·영업연수·시설면적 (편의점은 담배소매업으로 매칭)
+python license_catalog.py      # (선택) data/raw/license 전체 카탈로그 -> docs/data/license_catalog.md
 python new_openings.py         # 신규개업 여부 + docs/data/population_report.md
 python build_dataset.py        # data/processed/{train_2020,train_2021,train,val,test}.parquet
 
@@ -86,7 +89,7 @@ python fetch_ftc_brands.py     # (선택) 공정위 브랜드 목록. .env에 FT
 
 데이터 점검 문서: `docs/data/population_report.md`(전체 vs 신규 개업 모집단),
 `docs/data/leakage_checklist.md`(누수 체크리스트), `docs/data/franchise_review.md`(프랜차이즈 채점 결과),
-`docs/data/extra_features.md`(추가 피처 후보).
+`docs/data/extra_features.md`(추가 피처 후보), `docs/data/license_catalog.md`(인허가 파일 목록).
 
 ---
 
