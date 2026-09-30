@@ -8,6 +8,8 @@
   인허가_다중이용업소  다중이용업소 여부 (음식점만. Y=1)
   인허가_의자수      미용업만
   인허가_1층         미용업 사용시작지상층이 1이면 1 (상가정보 층정보보다 훨씬 잘 채워져 있음)
+  인허가_업태        인허가 업태구분명 (커피숍, 일반조리판매, 호프/통닭, 일반미용업 ...). 범주형
+  인허가_관리번호      매칭된 인허가 레코드의 관리번호. 식별자라 학습에 쓰지 말 것 (라벨 검증 조인용)
   (종사자수 컬럼은 음식점에서 거의 비어 있어 쓰지 않는다)
 
 업종별 후보 파일은 SOURCES에서 정한다. 편의점은 식품 인허가 대상이 아니라 담배소매업 지정과
@@ -51,7 +53,8 @@ SOURCES = {
 }
 MATCH_RADIUS_M = 40
 NAME_SIMILARITY = 0.6
-NEW_COLS = ["인허가_매칭", "인허가_영업연수", "인허가_시설면적", "인허가_다중이용업소", "인허가_의자수", "인허가_1층"]
+NEW_COLS = ["인허가_매칭", "인허가_영업연수", "인허가_시설면적", "인허가_다중이용업소", "인허가_의자수", "인허가_1층",
+            "인허가_업태", "인허가_관리번호"]
 
 _tm_to_5179 = Transformer.from_crs("EPSG:5174", "EPSG:5179", always_xy=True)
 
@@ -70,7 +73,8 @@ def load_license(name):
     d["floor"] = pd.to_numeric(d["사용시작지상층"], errors="coerce") if "사용시작지상층" in d else float("nan")
     d["kind"] = d["업태구분명"].fillna("") if "업태구분명" in d else ""
     d["source"] = name
-    return d[["x", "y", "norm", "open", "close", "area", "multi", "chairs", "floor", "kind", "source"]]
+    d["id"] = d["관리번호"]
+    return d[["x", "y", "norm", "open", "close", "area", "multi", "chairs", "floor", "kind", "source", "id"]]
 
 
 def fmt(value, positive_only=False):
@@ -121,6 +125,8 @@ def build_pair(base_period, compare_period, licenses):
             row["인허가_다중이용업소"] = fmt(lic.multi[j])
             row["인허가_의자수"] = fmt(lic.chairs[j], positive_only=True)
             row["인허가_1층"] = "" if pd.isna(lic.floor[j]) or lic.floor[j] <= 0 else int(lic.floor[j] == 1)
+            row["인허가_업태"] = lic.kind[j]
+            row["인허가_관리번호"] = lic.id[j]
         print(f"  [T={base_period}] {industry}: 매칭 {matched}/{len(targets)} ({matched / len(targets):.0%})")
 
     with open(out_path, "w", encoding="utf-8-sig", newline="") as f:

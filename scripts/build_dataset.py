@@ -63,7 +63,10 @@ EXTRA_FEATURES = [
 ]
 CATEGORICAL = ["업종", "구"]
 
-META = ["상가업소번호", "상호명", "지점명", "행정동명", "도로명주소", "경도", "위도", "최근접역명", "라벨보정"]
+EXTRA_CATEGORICAL = ["인허가_업태"]
+
+META = ["상가업소번호", "상호명", "지점명", "행정동명", "도로명주소", "경도", "위도", "최근접역명", "라벨보정",
+        "인허가_관리번호"]
 
 
 def build_split(base_period, compare_period):
@@ -76,6 +79,8 @@ def build_split(base_period, compare_period):
         out[dst] = col.astype("category") if dst in CATEGORICAL else pd.to_numeric(col)
     for col in EXTRA_FEATURES:
         out[col] = pd.to_numeric(df[col].replace("", pd.NA))
+    for col in EXTRA_CATEGORICAL:
+        out[col] = df[col].replace("", pd.NA).astype("category")
     new_ids = pd.read_csv(INTERIM_DIR / f"new_openings_{base_period}.csv", dtype=str)
     out["신규개업"] = df["상가업소번호"].isin(new_ids.loc[new_ids["신규개업"] == "1", "상가업소번호"]).astype(int)
     out[LABEL] = df[LABEL].astype(int)
