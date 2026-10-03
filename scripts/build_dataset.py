@@ -1,7 +1,7 @@
 """
 최종 학습셋을 parquet으로 만든다 (PRD 7.5 data/processed, 12장 5주차).
 
-입력: data/interim/sangga_4industries_licensehist_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
+입력: data/interim/sangga_4industries_landprice_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
 출력: data/processed/{train,val,test}.parquet
 
 피처는 PRD 7.3의 15개 + 프랜차이즈 여부 1개. 결측은 채우지 않고 NaN으로 둔다
@@ -60,6 +60,7 @@ EXTRA_FEATURES = [
     "인허가_매칭", "인허가_영업연수", "인허가_시설면적", "인허가_다중이용업소", "인허가_의자수", "인허가_1층",
     "자리_10년_폐업수", "자리_3년_폐업수", "자리_평균영업연수",
     "반경300m_동종_신규허가_1년", "반경300m_동종_폐업신고_1년", "반경300m_동종_순증률",
+    "공시지가", "공시지가_동내백분위",
 ]
 CATEGORICAL = ["업종", "구"]
 
@@ -70,7 +71,7 @@ META = ["상가업소번호", "상호명", "지점명", "행정동명", "도로�
 
 
 def build_split(base_period, compare_period):
-    in_path = INTERIM_DIR / f"sangga_4industries_licensehist_{base_period}_{compare_period}.csv"
+    in_path = INTERIM_DIR / f"sangga_4industries_landprice_{base_period}_{compare_period}.csv"
     df = pd.read_csv(in_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
 
     out = df[META].copy()
