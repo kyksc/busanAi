@@ -12,8 +12,9 @@
 `신규개업`(0/1)은 모집단 결정(PRD 11.1) 전이라 피처가 아닌 별도 컬럼으로 둔다.
 T-1·T-2·T 스냅샷만으로 만들어 누수는 없다 (new_openings.py를 먼저 실행해야 함).
 
-EXTRA_FEATURES는 PRD 7.3.2 추가 피처 후보다. 핵심 16개(FEATURES)와 따로 두고,
-v2.1 기준 모델에 하나씩 더해 검증 성능이 오를 때만 채택한다.
+EXTRA_FEATURES는 PRD 7.3.2 추가 피처 후보다. 핵심 16개(FEATURES)와 따로 두었다.
+채택 기준(2026-10-03 변경): 성능을 크게 깎지 않으면 전부 포함한다. 그룹별 정의는 FEATURE_GROUPS,
+모델 담당이 읽는 형태는 docs/data/feature_groups.json (이 스크립트가 만든다).
 """
 from pathlib import Path
 
@@ -101,9 +102,52 @@ def build_split(base_period, compare_period):
     print()
 
 
+FEATURE_GROUPS = {
+    "core": list(FEATURES.values()),
+    "license_basic": ["인허가_영업연수", "인허가_시설면적"],
+    "license_size": ["인허가_다중이용업소", "인허가_의자수", "인허가_1층"],
+    "anchor_poi": ["반경300m_앵커점포수", "최근접앵커거리", "반경300m_병의원수", "반경300m_학원수"],
+    "floor": ["1층여부"],
+    "past_closure": ["주소_과거1년_폐업수", "반경50m_과거1년_폐업수", "반경300m_동종_과거1년_폐업률",
+                     "주소_과거1년_폐업률", "반경50m_과거1년_폐업률"],
+    "spot_history": ["자리_10년_폐업수", "자리_3년_폐업수", "자리_평균영업연수"],
+    "flow": ["반경300m_동종_신규허가_1년", "반경300m_동종_폐업신고_1년", "반경300m_동종_순증률"],
+    "land_price": ["공시지가", "공시지가_동내백분위"],
+    "license_kind": ["인허가_업태"],
+}
+# 2023-12 원본 누락(약 5%)의 영향을 받는 피처. 연도 안 백분위로 바꿔 쓸 것 (leakage_checklist.md §3)
+PERCENTILE_BY_YEAR = ["동점포증감률", "업종점포증감률", "주소_과거1년_폐업수", "반경50m_과거1년_폐업수",
+                      "반경300m_동종_과거1년_폐업률", "주소_과거1년_폐업률", "반경50m_과거1년_폐업률",
+                      "자리_10년_폐업수", "자리_3년_폐업수", "반경300m_동종_신규허가_1년",
+                      "반경300m_동종_폐업신고_1년", "반경300m_동종_순증률"]
+
+
+def write_feature_groups():
+    """모델 담당이 읽는 피처 구성 정의. 기준: 성능을 크게 깎지 않으면 전부 포함 (2026-10-03 팀 방침)."""
+    import json
+    out_path = INTERIM_DIR.parent.parent / "docs" / "data" / "feature_groups.json"
+    spec = {
+        "rule": "성능을 크게 깎지 않는 피처는 포함한다. 전부 넣어도 val AUC -0.005(매칭 점포 기준) ~ -0.012(전체)",
+        "groups": FEATURE_GROUPS,
+        "use_all_groups": list(FEATURE_GROUPS),
+        "categorical": CATEGORICAL + EXTRA_CATEGORICAL,
+        "percentile_by_year": PERCENTILE_BY_YEAR,
+        "train_filter": {"인허가_매칭": 1, "note": "서비스 입력은 항상 매칭=1. 필터로 쓰고 이 컬럼은 피처에서 뺀다 (동민님 제안)"},
+        "never_feature": META + ["신규개업", "관측시점", "생존판정시점", "survived"],
+        "known_missing": {
+            "1인가구비율·세대당인구": "train_2020/2021 전부 결측 (코로나 시기 표시로 쓰일 수 있음, 전부 넣은 상태에서는 해 없음)",
+            "인허가_*": "미매칭 점포는 결측, 편의점은 시설면적·의자수 없음",
+            "공시지가": "파일이 2026 한 해뿐이라 과거 시점에는 T 이후 가격이 섞임",
+        },
+    }
+    out_path.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"피처 구성 -> {out_path}")
+
+
 def main():
     for base_period, compare_period in PAIRS:
         build_split(base_period, compare_period)
+    write_feature_groups()
 
 
 if __name__ == "__main__":
