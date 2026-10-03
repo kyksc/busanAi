@@ -32,6 +32,9 @@ PRD 8.1 연도 기준 분할에 맞춰 생성한다:
 핵심 상호("상품권"·끝의 "점"을 뗀 정규화 상호)가 완전히 같으면 같은 가게로 묶는다.
 "동의대"/"동의대공대점"처럼 같은 건물의 다른 지점일 수 있는 접두 일치는 묶지 않는다. 둘 다 층정보가
 있고 층이 다르면("더카페" 3층/7층) 다른 가게로 본다. 2023-12 4업종 묶음 20개 검수 결과 모두 같은 가게.
+소분류가 달라도 같은 중분류면 묶는다 (원래 번호는 "슈퍼마켓", 새 번호는 "편의점"으로 올라온
+`지에스25반여점` 같은 경우). 대표는 4업종 번호를 우선하고, 생존 여부는 묶음 전체에서 하나라도
+생존이면 생존이다.
 묶음은 대표 1건만 남기고(라벨이 가장 좋은 것 -> 기준시점 이전부터 있던 것 순), 묶음 중 하나라도
 생존이면 생존이다. 대표에 `라벨보정`이 없던 경우 "중복등록"으로 표시한다.
 
@@ -94,6 +97,7 @@ LABEL_COLUMNS = ["survived", "라벨보정", "매칭상가업소번호", "매칭
 MATCH_RADIUS_M = 50
 NAME_SIMILARITY = 0.8
 DUPLICATE_RADIUS_M = 10
+TARGET_SUBCATEGORIES = {"카페", "편의점", "미용실", "치킨"}  # filter_industries.py와 같아야 한다
 
 _transformer = Transformer.from_crs("EPSG:4326", "EPSG:5179", always_xy=True)
 
@@ -136,7 +140,9 @@ def find_duplicate_groups(rows):
         fi, fj = rows[i].get("층정보", "").strip(), rows[j].get("층정보", "").strip()
         if fi and fj and fi != fj:
             continue  # "더카페"(3층)/"더카페"(7층): 같은 건물 다른 가게
-        if keys[i] and keys[i] == keys[j] and rows[i]["상권업종소분류명"] == rows[j]["상권업종소분류명"]:
+        # 소분류가 달라도 같은 중분류면 같은 가게 ("지에스25반여점" 편의점/슈퍼마켓, 미용실/네일숍).
+        # 중분류가 다르면 같은 건물의 다른 가게로 본다.
+        if keys[i] and keys[i] == keys[j] and rows[i]["상권업종중분류명"] == rows[j]["상권업종중분류명"]:
             parent[root(i)] = root(j)
     groups = defaultdict(list)
     for i in range(len(rows)):
@@ -246,12 +252,15 @@ def build_pair(base_period, compare_period):
     revived = 0
     for group in find_duplicate_groups(base_rows):
         members = [out_rows[i] for i in group]
-        rep = max(members, key=lambda r: (r["survived"], r["라벨보정"] == "",
-                                          r["상가업소번호"] in prev_ids, r["상가업소번호"]))
-        if rep["survived"] and any(m["survived"] == 0 for m in members):
+        # 대표는 4업종 번호를 우선한다 (대표가 "슈퍼마켓"이면 4업종 필터에서 점포가 통째로 사라진다).
+        rep = max(members, key=lambda r: (r["상권업종소분류명"] in TARGET_SUBCATEGORIES, r["survived"],
+                                          r["라벨보정"] == "", r["상가업소번호"] in prev_ids, r["상가업소번호"]))
+        group_survived = max(m["survived"] for m in members)
+        if group_survived and any(m["survived"] == 0 for m in members):
             revived += sum(1 for m in members if m["survived"] == 0)
-        if not rep["라벨보정"]:
-            rep["라벨보정"] = "중복등록"
+        if rep["survived"] != group_survived or not rep["라벨보정"]:
+            rep["survived"] = group_survived
+            rep["라벨보정"] = rep["라벨보정"] or "중복등록"
         rep["중복등록수"] = len(group)
         dropped.update(id(m) for m in members if m is not rep)
     out_rows = [r for r in out_rows if id(r) not in dropped]
