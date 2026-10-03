@@ -1,7 +1,7 @@
 """
 최종 학습셋을 parquet으로 만든다 (PRD 7.5 data/processed, 12장 5주차).
 
-입력: data/interim/sangga_4industries_landprice_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
+입력: data/interim/sangga_4industries_mobility_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
 출력: data/processed/{train,val,test}.parquet
 
 피처는 PRD 7.3의 15개 + 프랜차이즈 여부 1개. 결측은 채우지 않고 NaN으로 둔다
@@ -62,6 +62,10 @@ EXTRA_FEATURES = [
     "자리_10년_폐업수", "자리_3년_폐업수", "자리_평균영업연수",
     "반경300m_동종_신규허가_1년", "반경300m_동종_폐업신고_1년", "반경300m_동종_순증률",
     "공시지가", "공시지가_동내백분위",
+    "동_이동량_일평균", "이동_대_인구비", "이동_오전_일평균", "이동_오후_일평균", "이동_심야_일평균",
+    "오전이동비율", "오후이동비율", "심야이동비율",
+    "동업종_일평균매출", "동업종_일평균건수", "동업종_객단가", "동업종_점포당일매출",
+    "업종관련_이동량", "업종관련_점포당이동량", "업종관련_이동당_매출", "동업종_매출_대_이동량", "동업종_매출_대_인구",
 ]
 CATEGORICAL = ["업종", "구"]
 
@@ -72,7 +76,7 @@ META = ["상가업소번호", "상호명", "지점명", "행정동명", "도로�
 
 
 def build_split(base_period, compare_period):
-    in_path = INTERIM_DIR / f"sangga_4industries_landprice_{base_period}_{compare_period}.csv"
+    in_path = INTERIM_DIR / f"sangga_4industries_mobility_{base_period}_{compare_period}.csv"
     df = pd.read_csv(in_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
 
     out = df[META].copy()
@@ -113,6 +117,11 @@ FEATURE_GROUPS = {
     "spot_history": ["자리_10년_폐업수", "자리_3년_폐업수", "자리_평균영업연수"],
     "flow": ["반경300m_동종_신규허가_1년", "반경300m_동종_폐업신고_1년", "반경300m_동종_순증률"],
     "land_price": ["공시지가", "공시지가_동내백분위"],
+    "mobility": ["동_이동량_일평균", "이동_대_인구비", "이동_오전_일평균", "이동_오후_일평균", "이동_심야_일평균",
+                 "오전이동비율", "오후이동비율", "심야이동비율"],
+    "sales_proxy": ["동업종_일평균매출", "동업종_일평균건수", "동업종_객단가", "동업종_점포당일매출",
+                    "업종관련_이동량", "업종관련_점포당이동량", "업종관련_이동당_매출", "동업종_매출_대_이동량",
+                    "동업종_매출_대_인구"],
     "license_kind": ["인허가_업태"],
 }
 # 2023-12 원본 누락(약 5%)의 영향을 받는 피처. 연도 안 백분위로 바꿔 쓸 것 (leakage_checklist.md §3)
@@ -130,6 +139,8 @@ def write_feature_groups():
         "rule": "성능을 크게 깎지 않는 피처는 포함한다. 전부 넣어도 val AUC -0.005(매칭 점포 기준) ~ -0.012(전체)",
         "groups": FEATURE_GROUPS,
         "use_all_groups": list(FEATURE_GROUPS),
+        "compact_groups": ["core", "license_basic", "mobility", "sales_proxy"],
+        "compact_note": "전부 포함보다 val AUC가 높은 구성 (서비스 기준 0.652, 전체 0.691). 전부 포함은 0.644 / 0.682",
         "categorical": CATEGORICAL + EXTRA_CATEGORICAL,
         "percentile_by_year": PERCENTILE_BY_YEAR,
         "train_filter": {"인허가_매칭": 1, "note": "서비스 입력은 항상 매칭=1. 필터로 쓰고 이 컬럼은 피처에서 뺀다 (동민님 제안)"},

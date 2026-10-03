@@ -85,6 +85,7 @@ python extra_features.py       # 추가 피처 후보 (앵커점포·병의원·
 python history_features.py     # 과거 폐업 이력 후보 (같은 주소·반경의 T-1 -> T 폐업 수/비율)
 python license_features.py     # 인허가 매칭·영업연수·시설면적 (편의점은 담배소매업으로 매칭)
 python landprice_features.py   # 개별공시지가 (효과 없음, 기록용. data/raw/AL_D151_26_*.csv 필요)
+python mobility_features.py    # 시간대(오전·오후·심야) 유동 + 대략적 매출 조합 (openpyxl 필요)
 python license_history_features.py  # 인허가 기반 자리 장기 이력·주변 동종 흐름 (효과 없음, 기록용)
 python license_catalog.py      # (선택) data/raw/license 전체 카탈로그 -> docs/data/license_catalog.md
 python export_supabase.py      # Supabase 적재용 CSV -> data/interim/supabase/ (스키마: docs/data/supabase_schema.sql)

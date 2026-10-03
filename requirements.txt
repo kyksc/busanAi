@@ -3,3 +3,4 @@ scipy
 pyproj
 pandas
 pyarrow
+openpyxl
