@@ -1,3 +1,5 @@
+https://drive.google.com/drive/folders/1WKBoUUBTzcQVgpOzmchK3LExZDZcQ232
+
 # 부산 상권분석 AI
 
 부산에서 창업하려는 자영업자가 자연어로 입지를 물으면,
