@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
-/* 다크(우주) 팔레트. surface/line은 반투명이라 뒤의 우주 배경이 은은하게 비친다 */
+/* 서브 페이지(채팅·이력·비교·결과) 팔레트. 홈 "Business Garden"과 같은 크림 종이 + 숲색 글자.
+   surface/line은 반투명이라 뒤의 종이 배경이 은은하게 비친다 */
 :root {
-  --bg: #06070B;
-  --surface: rgba(255, 255, 255, 0.04);
-  --text: #EEF0F5;
-  --sub: #8A8F9C;
-  --line: rgba(255, 255, 255, 0.09);
-  --good: #5AA8FF;
-  --bad: #FF6B6B;
-  --accent: #A9CBFF;
-  color-scheme: dark;
+  --bg: #f5f0e4;
+  --surface: rgba(255, 252, 244, 0.72);
+  --text: #0e3429;
+  --sub: #5d7168;
+  --line: rgba(14, 52, 41, 0.14);
+  --good: #1f6e55;
+  --bad: #b8483f; /* garden-rose를 글자로 읽힐 만큼 짙게 (크림 위 약 4.6:1) */
+  --accent: #c4554c;
+  color-scheme: light;
 }
 
 /* 위 토큰을 bg-bg, text-fg, text-sub, border-line 같은 Tailwind 클래스로 쓰기 위한 매핑 */
@@ -48,6 +49,7 @@
 body {
   background: var(--bg);
   color: var(--text);
+  font-family: var(--font-garden);
 }
 
 /* 홈: 스크롤이 단계 사이에 멈추지 않고 항상 한 단계의 시작 위치에 붙는다.
@@ -56,17 +58,18 @@ html.garden-snap {
   scroll-snap-type: y mandatory;
 }
 
-/* 모든 페이지 공통 유리 패널 (채팅 답변 카드와 같은 반경·테두리) */
+/* 모든 페이지 공통 종이 패널 (채팅 답변 카드와 같은 반경·테두리) */
 @utility panel {
   border-radius: 22px;
   border: 1px solid var(--line);
   background: var(--surface);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 10px 30px -18px rgba(14, 52, 41, .25);
   /* backdrop-filter는 뒤 배경이 움직이는 동안 매 프레임 다시 흐리게 계산된다.
      배경이 이미 부드러운 그라디언트라 흐림 차이가 거의 없어 카드에는 쓰지 않는다 (헤더·입력창만 사용) */
 }
 
-/* ── 우주 배경 (components/SpaceBackground.tsx) ───────────── */
-.space {
+/* ── 서브 페이지 정원 배경 (components/GardenBackground.tsx) ── */
+.paper {
   position: fixed;
   inset: 0;
   z-index: -10;
@@ -75,42 +78,112 @@ html.garden-snap {
   background: var(--bg);
 }
 
-/* 성운: 채도 낮은 남색·청록 + 옅은 은하수 띠. 아주 천천히 흐른다.
-   그라디언트 자체가 충분히 부드러워 filter: blur는 쓰지 않는다 (움직이는 큰 레이어에 blur를 걸면 매 프레임 GPU 비용) */
-.space__nebula {
+/* 오른쪽 위 옅은 햇살. 아주 천천히 숨 쉬듯 커졌다 작아진다 */
+.paper__sun {
   position: absolute;
-  inset: -20%;
-  background:
-    linear-gradient(115deg, transparent 32%, rgba(150, 170, 210, .05) 48%, transparent 64%),
-    radial-gradient(45% 35% at 20% 22%, rgba(56, 96, 158, .16), transparent 70%),
-    radial-gradient(38% 30% at 84% 30%, rgba(40, 116, 138, .09), transparent 70%),
-    radial-gradient(55% 40% at 60% 88%, rgba(64, 84, 126, .12), transparent 70%),
-    radial-gradient(24% 20% at 42% 56%, rgba(176, 150, 120, .035), transparent 70%);
+  top: -18vmin;
+  right: -12vmin;
+  width: 62vmin;
+  height: 62vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(244, 199, 68, .32), rgba(244, 199, 68, .1) 45%, transparent 70%);
   will-change: transform;
-  animation: nebula-drift 90s ease-in-out infinite alternate;
+  animation: sun-breathe 14s ease-in-out infinite alternate;
 }
 
-@keyframes nebula-drift {
-  from { transform: translate3d(-2%, 1%, 0) rotate(-3deg); }
-  to { transform: translate3d(2%, -1%, 0) rotate(3deg); }
+@keyframes sun-breathe {
+  from { transform: scale(.94); }
+  to { transform: scale(1.06); }
 }
 
-.space__grain {
+/* 아래쪽 낮은 언덕 두 겹 (세이지 → 흙). 홈의 '땅'을 멀리서 본 느낌 */
+.paper__hill {
   position: absolute;
-  inset: 0;
-  /* mix-blend-mode는 뒤 레이어가 움직일 때마다 전체 화면을 다시 합성하므로 일반 합성 + 낮은 투명도로 */
-  opacity: .035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  left: -10%;
+  right: -10%;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
 }
 
-.space__vignette {
+.paper__hill--back {
+  bottom: -9vh;
+  height: 24vh;
+  background: #c3cfae;
+  opacity: .5;
+  transform: translateX(-12%);
+}
+
+.paper__hill--front {
+  bottom: -14vh;
+  height: 22vh;
+  background: #caa27a;
+  opacity: .32;
+  transform: translateX(18%);
+}
+
+/* 하늘을 가로지르는 새 (GardenAmbient). 날갯짓·위아래 출렁임·가로 이동을 세 겹으로 나눈다 */
+.bird {
   position: absolute;
-  inset: 0;
-  background: radial-gradient(120% 90% at 50% 35%, transparent 50%, rgba(0, 0, 0, .6));
+  left: 0;
+  animation: bird-fly linear both; /* 길이·지연·방향은 GardenAmbient가 준다 */
+}
+
+@keyframes bird-fly {
+  from { transform: translateX(-60px); }
+  to { transform: translateX(calc(100vw + 60px)); }
+}
+
+.bird__body {
+  scale: var(--sx) var(--sy);
+  animation: bird-bob var(--bob) ease-in-out infinite alternate;
+}
+
+@keyframes bird-bob {
+  from { transform: translateY(-6px); }
+  to { transform: translateY(6px); }
+}
+
+.bird__wings {
+  display: block;
+  width: 26px;
+  fill: none;
+  stroke: #0e3429;
+  stroke-opacity: .5;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  animation: bird-flap var(--flap) ease-in-out infinite alternate;
+}
+
+@keyframes bird-flap {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(-.45); }
+}
+
+/* 흩날리는 꽃잎 (GardenAmbient). 바깥은 떨어지며 바람에 밀리고, 안쪽은 좌우로 흔들리며 돈다 */
+.petal {
+  position: absolute;
+  top: -24px;
+  animation: petal-fall linear both;
+}
+
+@keyframes petal-fall {
+  to { transform: translate(var(--dx), 105vh); }
+}
+
+.petal__leaf {
+  width: 11px;
+  height: 7px;
+  border-radius: 80% 0 80% 0;
+  opacity: .75;
+  animation: petal-swing var(--swing) ease-in-out infinite alternate;
+}
+
+@keyframes petal-swing {
+  from { transform: translateX(-16px) rotate(-35deg); }
+  to { transform: translateX(16px) rotate(50deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .space * { animation: none !important; }
+  .paper * { animation: none !important; }
 }
 
 /* 홈 로고가 천천히 둥실 떠 있는 효과 (등장 애니메이션은 Motion이 담당) */
@@ -131,8 +204,8 @@ html.garden-snap {
 .map-label {
   padding: 6px 12px;
   border-radius: 999px;
-  background: #16161A;
-  color: #fff;
+  background: #0e3429;
+  color: #f5f0e4;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;

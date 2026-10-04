@@ -1,8 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { Link, NavLink, useLocation, useOutlet } from 'react-router'
 import { EASE } from '../lib/transitions'
-import SpaceBackground from './SpaceBackground'
-import wordmark from '../assets/bizu-wordmark.webp'
+import GardenBackground from './GardenBackground'
 
 const NAV = [
   { to: '/chat', label: '채팅' },
@@ -14,48 +13,55 @@ export default function Layout() {
   const location = useLocation()
   // AnimatePresence가 나가는 페이지를 잠시 붙잡고 있을 수 있도록 Outlet 대신 요소를 고정해 둔다
   const outlet = useOutlet()
-  // 홈은 자체 캔버스 배경과 헤더를 쓰므로 공통 헤더·우주 배경을 숨긴다
+  // 홈은 자체 캔버스 배경과 헤더를 쓰므로 공통 헤더·정원 배경을 숨긴다
   const isHome = location.pathname === '/'
 
   return (
     // reducedMotion="user": OS에서 '동작 줄이기'를 켜면 이동·크기 애니메이션은 끄고 투명도만 남긴다
     <MotionConfig reducedMotion="user">
-      <div className="flex min-h-screen flex-col text-fg">
-        {/* 모든 페이지가 공유하는 고정 우주 배경. 헤더도 반투명이라 같은 배경이 이어져 보인다 */}
-        {!isHome && <SpaceBackground />}
+      <div className="flex min-h-screen flex-col font-garden text-fg">
+        {/* 모든 서브 페이지가 공유하는 고정 정원 배경. 헤더도 반투명이라 같은 종이가 이어져 보인다 */}
+        {!isHome && <GardenBackground />}
         {!isHome && (
-          <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-bg/40 px-6 py-4 backdrop-blur-xl">
-            <Link to="/" className="flex items-center gap-3">
-              <img src={wordmark} alt="BIZU" width={743} height={288} className="h-7 w-auto" />
-              <span className="hidden border-l border-line pl-3 text-sm text-sub sm:inline">부산 상권분석 AI</span>
+          // 높이 65px 고정: 채팅 화면이 calc(100vh - 65px)로 나머지를 채운다
+          <header className="sticky top-0 z-20 flex h-[65px] items-center justify-between border-b border-line bg-garden-cream/70 px-[6vw] backdrop-blur-xl md:px-[4vw]">
+            {/* 홈 헤더와 같은 브랜드 표기 */}
+            <Link to="/" aria-label="BIZU 홈" className="flex flex-col leading-none">
+              <span className="font-display text-[22px] font-bold">BIZU</span>
+              <span className="mt-1.5 font-dm-mono text-[8px] tracking-[.16em] uppercase opacity-70">BIS + YOU</span>
             </Link>
-            <nav className="flex gap-1">
-              {NAV.map((n) => (
-                <NavLink
-                  key={n.to}
-                  to={n.to}
-                  className={({ isActive }) =>
-                    `relative isolate rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                      isActive ? 'text-fg' : 'text-sub hover:text-fg'
-                    }`
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      {/* 선택 표시 캡슐: layoutId가 같아서 메뉴 사이를 미끄러지듯 이동한다 */}
-                      {isActive && (
-                        <motion.span
-                          layoutId="nav-pill"
-                          className="absolute inset-0 -z-10 rounded-full bg-white/10"
-                          transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-                        />
-                      )}
-                      {n.label}
-                    </>
-                  )}
-                </NavLink>
-              ))}
-            </nav>
+            <div className="flex items-center gap-6">
+              <span className="hidden font-dm-mono text-[10px] tracking-[.08em] text-sub uppercase lg:inline">
+                Busan business garden
+              </span>
+              <nav className="flex gap-1">
+                {NAV.map((n) => (
+                  <NavLink
+                    key={n.to}
+                    to={n.to}
+                    className={({ isActive }) =>
+                      `relative isolate rounded-full px-3.5 py-1.5 font-dm-mono text-[12px] tracking-[.06em] transition-colors ${
+                        isActive ? 'text-garden-cream' : 'text-sub hover:text-fg'
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        {/* 선택 표시 캡슐: layoutId가 같아서 메뉴 사이를 미끄러지듯 이동한다 */}
+                        {isActive && (
+                          <motion.span
+                            layoutId="nav-pill"
+                            className="absolute inset-0 -z-10 rounded-full bg-garden-deep"
+                            transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                          />
+                        )}
+                        {n.label}
+                      </>
+                    )}
+                  </NavLink>
+                ))}
+              </nav>
+            </div>
           </header>
         )}
         <main className="flex-1">

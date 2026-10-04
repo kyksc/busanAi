@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import PageHeading from '../components/garden/PageHeading'
 import { loadHistory, removeHistory } from '../lib/history'
 import { EASE } from '../lib/transitions'
 
@@ -30,26 +31,30 @@ export default function HistoryPage() {
   const canCompare = selected.length >= 2
 
   return (
-    <div className="mx-auto max-w-4xl p-4">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-fg">과거 이력</h1>
-          <p className="text-sm text-sub">비교할 결과를 2~3개 선택하세요.</p>
-        </div>
-        <button
-          type="button"
-          disabled={!canCompare}
-          onClick={() => navigate(`/compare?ids=${selected.join(',')}`)}
-          className="rounded-full bg-fg px-4 py-2 text-sm font-medium text-bg disabled:opacity-30"
-        >
-          비교하기 ({selected.length}/{MAX_COMPARE})
-        </button>
-      </div>
+    <div className="mx-auto max-w-4xl px-[6vw] pt-[8vh] pb-[24vh] md:px-6">
+      <PageHeading
+        kicker="02 / Look back"
+        lead="PAST"
+        word="SEEDS."
+        accent="text-garden-sun"
+        aside={
+          <button
+            type="button"
+            disabled={!canCompare}
+            onClick={() => navigate(`/compare?ids=${selected.join(',')}`)}
+            className="rounded-full bg-garden-deep px-6 py-3.5 font-dm-mono text-[11px] tracking-[.08em] text-garden-cream uppercase transition-opacity disabled:opacity-30"
+          >
+            비교하기 {selected.length}/{MAX_COMPARE} →
+          </button>
+        }
+      >
+        지금까지 심어 본 아이디어들입니다. 나란히 견주어 볼 결과를 2~3개 고르세요.
+      </PageHeading>
 
       {items.length === 0 ? (
-        <div className="rounded-[22px] border border-dashed border-line p-8 text-center text-sm text-sub">
-          아직 분석 이력이 없습니다.{' '}
-          <Link to="/chat" className="text-accent underline underline-offset-4">
+        <div className="rounded-[22px] border border-dashed border-garden-deep/25 bg-surface p-10 text-center text-[15px] text-sub">
+          아직 심은 씨앗이 없습니다.{' '}
+          <Link to="/chat" className="text-fg underline decoration-garden-rose underline-offset-4">
             채팅에서 분석을 시작하세요.
           </Link>
         </div>
@@ -64,7 +69,7 @@ export default function HistoryPage() {
               <motion.li
                 key={h.id}
                 layout
-                className="panel flex items-center gap-3 p-4"
+                className={`panel flex items-center gap-4 p-5 transition-shadow ${checked ? 'ring-2 ring-garden-leaf/60' : ''}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE, delay: i * 0.04 } }}
                 exit={{ opacity: 0, x: -16, transition: { duration: 0.2 } }}
@@ -75,22 +80,27 @@ export default function HistoryPage() {
                   checked={checked}
                   disabled={disabled}
                   onChange={() => toggle(h.id)}
-                  className="h-4 w-4 accent-[var(--accent)]"
+                  className="size-4 shrink-0 cursor-pointer accent-[var(--good)] disabled:cursor-not-allowed"
                   aria-label={`${h.prediction.dong} ${h.prediction.category} 선택`}
                 />
-                <Link to={`/result/${h.id}`} className="flex-1">
-                  <p className="font-medium text-fg">
-                    {h.prediction.dong} · {h.prediction.category}
-                    <span className="ml-2 text-accent tabular-nums">{h.prediction.score}점</span>
-                  </p>
-                  <p className="text-sm text-sub">
-                    “{h.question}” · {new Date(h.createdAt).toLocaleString('ko-KR')}
-                  </p>
+                <Link to={`/result/${h.id}`} className="group flex min-w-0 flex-1 items-center gap-4">
+                  <span className="font-display text-[34px] leading-none font-semibold text-fg tabular-nums">
+                    {h.prediction.score}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block font-medium text-fg group-hover:underline group-hover:decoration-garden-rose group-hover:underline-offset-4">
+                      {h.prediction.dong} · {h.prediction.category}
+                    </span>
+                    <span className="block truncate text-sm text-sub">“{h.question}”</span>
+                    <span className="mt-1 block font-dm-mono text-[10px] tracking-[.06em] text-sub">
+                      {new Date(h.createdAt).toLocaleString('ko-KR')}
+                    </span>
+                  </span>
                 </Link>
                 <button
                   type="button"
                   onClick={() => handleRemove(h.id)}
-                  className="text-sm text-sub hover:text-bad"
+                  className="shrink-0 font-dm-mono text-[11px] tracking-[.06em] text-sub uppercase hover:text-bad"
                 >
                   삭제
                 </button>

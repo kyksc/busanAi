@@ -56,7 +56,7 @@ export default function MapPanel({ prediction }: { prediction: PredictResponse }
 
   return (
     <div className="panel flex min-h-80 flex-col p-5">
-      <h2 className="mb-3 text-sm font-semibold text-fg">주변 지도</h2>
+      <h2 className="mb-3 font-dm-mono text-[11px] tracking-[.08em] text-fg uppercase">주변 지도</h2>
       <div className="relative min-h-72 flex-1 overflow-hidden rounded-2xl border border-line">
         <div ref={boxRef} className="absolute inset-0" />
         {status !== 'ready' && (

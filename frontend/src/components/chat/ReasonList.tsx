@@ -11,7 +11,7 @@ export default function ReasonList({ reasons }: { reasons: Answer['reasons'] }) 
           style={{ '--i': i } as CSSProperties}
         >
           <span className="text-[15px] text-fg">{label}</span>
-          <span className={`text-[15px] font-semibold tabular-nums ${delta >= 0 ? 'text-good' : 'text-bad'}`}>
+          <span className={`font-dm-mono text-[14px] font-medium tabular-nums ${delta >= 0 ? 'text-good' : 'text-bad'}`}>
             {delta >= 0 ? `+${delta}` : `−${Math.abs(delta)}`}
           </span>
         </li>

@@ -122,6 +122,26 @@
   to { opacity: 0; transform: translateY(-100%); }
 }
 
+/* ── 기다리는 동안 자라는 식물 (ChatGarden.tsx) ── */
+/* 밑동을 축으로 살랑인다 (축 위치는 ChatGarden이 식물마다 transform-origin으로 준다).
+   view-box 기준이라 잎이 자라며 크기가 바뀌어도 축이 흔들리지 않는다 */
+.plant-sway {
+  transform-box: view-box;
+  animation: plant-sway 3.6s ease-in-out infinite alternate;
+}
+
+@keyframes plant-sway {
+  from { transform: rotate(-1.6deg); }
+  to { transform: rotate(1.6deg); }
+}
+
+.plant-label { animation: bar-pulse 1.1s ease-in-out infinite alternate; }
+
+@media (prefers-reduced-motion: reduce) {
+  .plant-sway,
+  .plant-label { animation: none; }
+}
+
 /* JS에서도 연출을 건너뛰지만, 혹시 남는 전환이 있으면 여기서 끈다 */
 @media (prefers-reduced-motion: reduce) {
   .assistant *,

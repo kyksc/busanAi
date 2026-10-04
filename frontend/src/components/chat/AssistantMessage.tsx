@@ -11,13 +11,27 @@ import './chat.css'
 // thinking: 막대 + 캡션 → expanding: 카드로 펼치는 중 → done: 펼침 완료(height auto)
 type Phase = 'thinking' | 'expanding' | 'done'
 
-export default function AssistantMessage({ answer }: { answer: Answer }) {
+interface Props {
+  answer: Answer
+  onReveal?: () => void // 막대가 카드로 펼쳐지기 시작할 때 (= 결과가 보이는 순간) 한 번
+}
+
+export default function AssistantMessage({ answer, onReveal }: Props) {
   const [reduced] = useState(prefersReducedMotion)
   const [phase, setPhase] = useState<Phase>(reduced ? 'done' : 'thinking')
   const [caption, setCaption] = useState(0)
   const [counting, setCounting] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const expanded = phase !== 'thinking'
+
+  // 부모가 매 렌더마다 새 함수를 넘겨도 펼침 시점에 한 번만 부르도록 ref로 들고 있는다
+  const onRevealRef = useRef(onReveal)
+  useLayoutEffect(() => {
+    onRevealRef.current = onReveal
+  })
+  useEffect(() => {
+    if (expanded) onRevealRef.current?.()
+  }, [expanded])
 
   const score = useCountUp(answer.score, ms(T.count), counting, reduced)
 

@@ -10,10 +10,10 @@ export default function ResultPage() {
 
   if (!item) {
     return (
-      <div className="mx-auto max-w-4xl p-4">
-        <div className="rounded-[22px] border border-dashed border-line p-8 text-center text-sm text-sub">
+      <div className="mx-auto max-w-4xl px-[6vw] pt-[8vh] md:px-6">
+        <div className="rounded-[22px] border border-dashed border-garden-deep/25 bg-surface p-10 text-center text-[15px] text-sub">
           결과를 찾을 수 없습니다.{' '}
-          <Link to="/history" className="text-accent underline underline-offset-4">
+          <Link to="/history" className="text-fg underline decoration-garden-rose underline-offset-4">
             이력으로 돌아가기
           </Link>
         </div>
@@ -22,9 +22,9 @@ export default function ResultPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4">
+    <div className="mx-auto max-w-6xl space-y-4 px-[6vw] pt-10 pb-[24vh] md:px-6">
       <div>
-        <Link to="/history" className="text-sm text-sub hover:text-fg">
+        <Link to="/history" className="font-dm-mono text-[11px] tracking-[.08em] text-sub uppercase hover:text-fg">
           ← 이력
         </Link>
         <p className="mt-1 text-sm text-sub">“{item.question}”</p>

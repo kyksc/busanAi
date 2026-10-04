@@ -6,11 +6,14 @@ export default function ScoreCard({ prediction }: { prediction: PredictResponse 
 
   return (
     <div className="panel p-5">
-      <p className="text-sm text-sub">
+      <p className="font-dm-mono text-[11px] tracking-[.06em] text-sub uppercase">
         {dong} · {category}
       </p>
-      <p className="mt-1 text-4xl font-bold tracking-[-0.04em] text-fg tabular-nums">{score}점</p>
-      <p className={`mt-1 text-sm ${diffFromAvg >= 0 ? 'text-good' : 'text-bad'}`}>
+      <p className="mt-2 flex items-baseline gap-1 text-fg">
+        <span className="font-display text-5xl leading-none font-semibold tracking-[-0.03em] tabular-nums">{score}</span>
+        <span className="text-lg font-semibold text-sub">점</span>
+      </p>
+      <p className={`mt-2 text-sm ${diffFromAvg >= 0 ? 'text-good' : 'text-bad'}`}>
         부산 {category} 평균 대비 {sign}
         {diffFromAvg}
       </p>
