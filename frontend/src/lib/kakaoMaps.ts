@@ -9,13 +9,37 @@ export interface KakaoLatLng {
 
 export interface KakaoMap {
   setCenter(latlng: KakaoLatLng): void
+  setBounds(bounds: KakaoLatLngBounds): void
   relayout(): void
   addControl(control: unknown, position: unknown): void
+}
+
+export type KakaoLatLngBounds = object
+
+export interface KakaoOverlay {
+  setMap(map: KakaoMap | null): void
 }
 
 interface GeocodeResult {
   x: string // 경도
   y: string // 위도
+}
+
+/** 장소 검색 결과 1곳 (Places.keywordSearch) */
+export interface KakaoPlace extends GeocodeResult {
+  id: string
+  place_name: string
+  category_name: string // "음식점 > 카페 > 커피전문점"
+  road_address_name: string
+  address_name: string
+  distance: string // 검색 중심에서의 거리(m). location 옵션을 줬을 때만 채워진다
+  place_url: string
+}
+
+interface Pagination {
+  totalCount: number // 반경 안 전체 개수 (지도에 받아올 수 있는 건 최대 45곳)
+  hasNextPage: boolean
+  nextPage(): void
 }
 
 export interface Kakao {
@@ -26,18 +50,40 @@ export interface Kakao {
     CustomOverlay: new (opts: {
       position: KakaoLatLng
       content: HTMLElement | string
+      xAnchor?: number
       yAnchor?: number
+      zIndex?: number
+      clickable?: boolean
       map?: KakaoMap
-    }) => { setMap(map: KakaoMap | null): void }
+    }) => KakaoOverlay
+    Circle: new (opts: {
+      center: KakaoLatLng
+      radius: number
+      strokeWeight?: number
+      strokeColor?: string
+      strokeOpacity?: number
+      strokeStyle?: string
+      fillColor?: string
+      fillOpacity?: number
+      map?: KakaoMap
+    }) => KakaoOverlay & { getBounds(): KakaoLatLngBounds }
     ZoomControl: new () => unknown
     ControlPosition: { RIGHT: unknown }
+    event: {
+      addListener(target: KakaoMap, type: string, handler: () => void): void
+    }
     services: {
-      Status: { OK: string }
+      Status: { OK: string; ZERO_RESULT: string }
+      SortBy: { DISTANCE: unknown }
       Geocoder: new () => {
         addressSearch(q: string, cb: (result: GeocodeResult[], status: string) => void): void
       }
       Places: new () => {
-        keywordSearch(q: string, cb: (result: GeocodeResult[], status: string) => void): void
+        keywordSearch(
+          q: string,
+          cb: (result: KakaoPlace[], status: string, pagination: Pagination) => void,
+          opts?: { location?: KakaoLatLng; radius?: number; sort?: unknown },
+        ): void
       }
     }
   }
@@ -100,5 +146,33 @@ export function geocodeDong(kakao: Kakao, dong: string): Promise<KakaoLatLng | n
         resolve(st === services.Status.OK && res[0] ? toLatLng(res[0]) : null)
       })
     })
+  })
+}
+
+/**
+ * center 반경 radius(m) 안에서 keyword(업종)로 검색한 장소들. 가까운 순.
+ * 카카오 장소 검색은 한 페이지 15곳, 최대 3페이지(45곳)까지만 받을 수 있어서 전체 개수(total)를 따로 알려 준다.
+ */
+export function searchPlacesNear(
+  kakao: Kakao,
+  keyword: string,
+  center: KakaoLatLng,
+  radius: number,
+): Promise<{ places: KakaoPlace[]; total: number }> {
+  const { services } = kakao.maps
+  const places: KakaoPlace[] = []
+
+  return new Promise((resolve, reject) => {
+    new services.Places().keywordSearch(
+      keyword,
+      (result, status, pagination) => {
+        if (status === services.Status.ZERO_RESULT) return resolve({ places, total: 0 })
+        if (status !== services.Status.OK) return reject(new Error('주변 점포를 불러오지 못했습니다.'))
+        places.push(...result)
+        if (pagination.hasNextPage) return pagination.nextPage()
+        resolve({ places, total: Math.max(pagination.totalCount, places.length) })
+      },
+      { location: center, radius, sort: services.SortBy.DISTANCE },
+    )
   })
 }

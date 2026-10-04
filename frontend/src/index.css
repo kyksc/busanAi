@@ -200,14 +200,50 @@ html.garden-snap {
   .logo-float { animation: none; }
 }
 
-/* 카카오맵 위 동 이름 라벨 (MapPanel의 CustomOverlay) */
+/* 카카오맵 위 동 이름 라벨 (MapPanel의 CustomOverlay). 검색 반경의 중심에 놓인다 */
 .map-label {
   padding: 6px 12px;
   border-radius: 999px;
   background: #0e3429;
   color: #f5f0e4;
-  font-size: 13px;
-  font-weight: 600;
+  font-family: var(--font-dm-mono);
+  font-size: 11px;
+  letter-spacing: .06em;
   white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+  box-shadow: 0 4px 14px rgba(14, 52, 41, .3);
+}
+
+/* 같은 업종 점포 핀: 꽃봉오리 같은 물방울. 아래 끝이 점포 위치다 (yAnchor: 1) */
+.map-pin {
+  display: block;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid #f5f0e4;
+  border-radius: 50% 50% 50% 0;
+  background: #ed756c;
+  box-shadow: 0 3px 8px rgba(14, 52, 41, .35);
+  cursor: pointer;
+  transform: translateY(-2px) rotate(-45deg);
+  transform-origin: 50% 50%;
+  transition: background-color .2s, scale .2s cubic-bezier(.22, 1, .36, 1);
+  /* 가까운 점포부터 차례로 톡톡 솟아난다 */
+  animation: pin-drop .5s cubic-bezier(.22, 1, .36, 1) both;
+  animation-delay: calc(var(--i) * 25ms);
+}
+
+.map-pin:hover,
+.map-pin:focus-visible { scale: 1.2; outline: none; }
+
+.map-pin.is-active {
+  background: #0e3429;
+  scale: 1.35;
+}
+
+@keyframes pin-drop {
+  from { opacity: 0; translate: 0 -14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-pin { animation: none; transition: none; }
 }

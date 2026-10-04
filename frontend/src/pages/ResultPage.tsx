@@ -21,20 +21,34 @@ export default function ResultPage() {
     )
   }
 
+  const { dong, category } = item.prediction
+
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-[6vw] pt-10 pb-[24vh] md:px-6">
-      <div>
-        <Link to="/history" className="font-dm-mono text-[11px] tracking-[.08em] text-sub uppercase hover:text-fg">
-          ← 이력
-        </Link>
-        <p className="mt-1 text-sm text-sub">“{item.question}”</p>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-4">
+    // 지도가 주인공: 넓은 화면에서는 왼쪽을 지도가 채우고, 점수·그래프는 오른쪽 세로 열에 쌓인다
+    <div className="mx-auto max-w-[1440px] px-[4vw] pt-6 pb-10 md:px-6">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div>
+          <Link to="/history" className="font-dm-mono text-[11px] tracking-[.08em] text-sub uppercase hover:text-fg">
+            ← 이력
+          </Link>
+          <h1 className="mt-2 font-display text-[clamp(30px,5vw,44px)] leading-none font-semibold text-fg">
+            {dong} <span className="text-garden-rose italic">{category}</span>
+          </h1>
+        </div>
+        <p className="max-w-[420px] truncate text-sm text-sub">“{item.question}”</p>
+      </header>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+        {/* 지도는 화면 높이에 맞추고, 오른쪽 열이 길어 스크롤해도 제자리에 붙어 있다 */}
+        <MapPanel
+          key={item.id}
+          prediction={item.prediction}
+          className="h-[62vh] min-h-[420px] lg:sticky lg:top-[85px] lg:h-[calc(100dvh-65px-150px)] lg:min-h-[520px]"
+        />
+        <aside className="space-y-4">
           <ScoreCard prediction={item.prediction} />
           <ShapChart prediction={item.prediction} />
-        </div>
-        <MapPanel prediction={item.prediction} />
+        </aside>
       </div>
     </div>
   )

@@ -6,7 +6,7 @@ import Layout from './components/Layout'
 import HomePage from './pages/HomePage'
 import NotFoundPage from './pages/NotFoundPage'
 
-// 홈 외의 페이지는 들어갈 때 받아온다. 특히 recharts(그래프)는 결과 페이지에서만 쓰므로 첫 화면에서 뺀다.
+// 홈 외의 페이지는 들어갈 때 받아온다. 특히 카카오맵을 쓰는 결과 페이지는 첫 화면에서 뺀다.
 const page = (load: () => Promise<{ default: ComponentType }>) => () =>
   load().then((m) => ({ Component: m.default }))
 
