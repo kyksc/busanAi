@@ -1,12 +1,21 @@
 import { useEffect, useRef } from 'react'
+import type { PredictResponse } from '../../types/api'
 import PageHeading from '../garden/PageHeading'
 import AssistantMessage from './AssistantMessage'
-import type { Answer } from './mock'
 import UserMessage from './UserMessage'
+
+/** 답변 하나. pending 동안은 막대 + 캡션, 도착하면 카드로 펼쳐진다 */
+export interface AssistantReply {
+  status: 'pending' | 'done' | 'error'
+  reply?: string // 챗봇의 문장 답변
+  prediction?: PredictResponse // 예측 의도일 때만
+  historyId?: string // 이력에 저장된 id → 결과 페이지 링크
+  error?: string
+}
 
 export type Message =
   | { id: string; role: 'user'; text: string }
-  | { id: string; role: 'assistant'; answer: Answer }
+  | ({ id: string; role: 'assistant' } & AssistantReply)
 
 interface Props {
   messages: Message[]
@@ -38,7 +47,7 @@ export default function MessageList({ messages, onReveal }: Props) {
           m.role === 'user' ? (
             <UserMessage key={m.id} text={m.text} />
           ) : (
-            <AssistantMessage key={m.id} answer={m.answer} onReveal={() => onReveal(m.id)} />
+            <AssistantMessage key={m.id} reply={m} onReveal={() => onReveal(m.id)} />
           ),
         )}
         <div ref={endRef} />

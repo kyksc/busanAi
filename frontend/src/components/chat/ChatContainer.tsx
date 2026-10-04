@@ -1,27 +1,54 @@
 import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
+import { chat } from '../../api/client'
+import { addHistory } from '../../lib/history'
+import type { ChatMessage } from '../../types/api'
 import ChatGarden, { MAX_PLANTS } from './ChatGarden'
 import InputBar from './InputBar'
-import MessageList, { type Message } from './MessageList'
-import { MOCK_ANSWER } from './mock'
+import MessageList, { type AssistantReply, type Message } from './MessageList'
+
+const HISTORY_TURNS = 3 // 백엔드에 함께 보내는 최근 대화 턴 수 (PRD F3)
+
+/** 화면의 메시지들 → API에 보내는 대화 이력 (최근 HISTORY_TURNS턴, 실패·대기 중 답변은 뺀다) */
+function toHistory(messages: Message[]): ChatMessage[] {
+  const turns: ChatMessage[] = []
+  for (const m of messages) {
+    if (m.role === 'user') turns.push({ role: 'user', content: m.text })
+    else if (m.status === 'done' && m.reply) turns.push({ role: 'assistant', content: m.reply })
+  }
+  return turns.slice(-HISTORY_TURNS * 2)
+}
 
 export default function ChatContainer() {
   const [messages, setMessages] = useState<Message[]>([])
   // 왼쪽 정원의 식물들. id는 그 식물을 심은 질문에 대한 답변 메시지 id
   const [plants, setPlants] = useState<{ id: string; bloom: boolean }[]>([])
 
-  // TODO: API 연결 시 MOCK_ANSWER 대신 응답을 넣는다.
-  // 응답이 늦을 수 있으므로 "T.expandAt 경과 && 데이터 도착" 둘 다 만족할 때 펼치도록 바꿀 것.
-  // (식물은 T.expandAt에 꽃봉오리까지 자란 뒤 살랑이며 기다리다가, 카드가 펼쳐질 때 핀다)
-  function handleSend(text: string) {
+  const updateReply = (id: string, patch: AssistantReply) =>
+    setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)))
+
+  // 질문 → 막대(대기) → 응답 도착 → 예측이면 이력에 저장 → 카드로 펼침 (+ 결과 페이지 링크)
+  // VITE_USE_MOCK=true면 chat()이 api/mock.ts의 더미 응답을 돌려준다
+  async function handleSend(text: string) {
     const answerId = crypto.randomUUID()
+    const history = toHistory(messages)
     setMessages((prev) => [
       ...prev,
       { id: crypto.randomUUID(), role: 'user', text },
-      { id: answerId, role: 'assistant', answer: MOCK_ANSWER },
+      { id: answerId, role: 'assistant', status: 'pending' },
     ])
     // 질문 하나에 식물 하나. 정원이 다 차면(MAX_PLANTS) 더 심지 않는다
     setPlants((prev) => (prev.length < MAX_PLANTS ? [...prev, { id: answerId, bloom: false }] : prev))
+
+    try {
+      const res = await chat({ message: text, history })
+      const saved = res.prediction ? addHistory(text, res.prediction) : undefined
+      updateReply(answerId, { status: 'done', reply: res.reply, prediction: res.prediction, historyId: saved?.id })
+    } catch (err) {
+      updateReply(answerId, { status: 'error', error: err instanceof Error ? err.message : undefined })
+      // 답을 못 받은 질문의 식물은 꽃을 피우지 못하고 사라진다
+      setPlants((prev) => prev.filter((p) => p.id !== answerId))
+    }
   }
 
   // 답변 카드가 펼쳐지면 그 질문의 식물에 꽃을 피운다 (정원이 찬 뒤의 답변은 해당 식물이 없어 무시)

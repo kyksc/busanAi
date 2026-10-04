@@ -1,18 +1,21 @@
 import type { CSSProperties } from 'react'
-import type { Answer } from './mock'
+import type { ShapFactor } from '../../types/api'
 
-export default function ReasonList({ reasons }: { reasons: Answer['reasons'] }) {
+// 답변 카드의 근거 목록. 값은 SHAP 기여도(양수 = 생존에 유리)이고, 유리한 것부터 위에 둔다
+export default function ReasonList({ factors }: { factors: ShapFactor[] }) {
+  const sorted = [...factors].sort((a, b) => b.value - a.value)
   return (
     <ul className="mt-6 border-t border-line pt-4">
-      {reasons.map(([label, delta], i) => (
+      {sorted.map((f, i) => (
         <li
-          key={label}
-          className="reason flex items-center justify-between py-2"
+          key={f.feature}
+          className="reason flex items-center justify-between gap-4 py-2"
           style={{ '--i': i } as CSSProperties}
         >
-          <span className="text-[15px] text-fg">{label}</span>
-          <span className={`font-dm-mono text-[14px] font-medium tabular-nums ${delta >= 0 ? 'text-good' : 'text-bad'}`}>
-            {delta >= 0 ? `+${delta}` : `−${Math.abs(delta)}`}
+          <span className="text-[15px] text-fg">{f.label}</span>
+          <span className={`font-dm-mono text-[14px] font-medium tabular-nums ${f.value >= 0 ? 'text-good' : 'text-bad'}`}>
+            {f.value >= 0 ? '+' : '−'}
+            {Math.abs(f.value).toFixed(2)}
           </span>
         </li>
       ))}

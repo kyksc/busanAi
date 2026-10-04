@@ -1,7 +1,7 @@
 import ChatContainer from '../components/chat/ChatContainer'
 
-// 지금은 목업 데이터로 답변 모프 애니메이션만 동작한다.
-// API 연결 시 참고용으로 기존 구현(components/ChatPanel.tsx, api/client.ts의 chat())은 남겨 두었다.
+// 질문은 api/client.ts의 chat()으로 보낸다 (VITE_USE_MOCK=true면 더미 응답).
+// 예측 결과는 이력(localStorage)에 저장되어 이력·비교·결과 페이지로 이어진다.
 export default function ChatPage() {
   return <ChatContainer />
 }

@@ -1,6 +1,6 @@
 # TODO — 역할별 할 일
 
-> 기준: `docs/prd.md` **v0.1.3** (2026-09-28, 추가 피처 후보 7.3.2) + 데이터팀 진행 공유(2026-09-27) · 갱신 2026-09-28
+> 기준: `docs/prd.md` **v0.1.3** (2026-09-28, 추가 피처 후보 7.3.2) + 데이터팀 진행 공유(2026-09-27) · 갱신 2026-09-28 (D. 프론트·`feature/frontend-ui` 부분은 2026-10-04)
 > 역할은 PRD 12장 분담안(A 데이터 / B 모델 / C 백엔드·LLM / D 프론트) 기준. 이름은 팀에서 채워 넣을 것.
 > 주차는 PRD 작성일(2026-09-14)을 1주차 시작으로 계산 → **지금 3주차**.
 
@@ -9,7 +9,7 @@
 | A. 데이터·라벨 | | 학습셋 parquet까지 완료 (일정보다 앞섬) |
 | B. 모델 | | 미착수 (`model/` 비어 있음) |
 | C. 백엔드·LLM | | 미착수 (`backend/` 비어 있음) |
-| D. 프론트 | | 라우팅·채팅 UI·지도 골격 완료, 목업으로 동작 |
+| D. 프론트 | | 전 페이지 디자인 통일·채팅→이력→결과 흐름 연결 완료. 더미 응답(`VITE_USE_MOCK=true`)으로 동작, 실제 백엔드 연결 대기 |
 
 ---
 
@@ -19,7 +19,7 @@
 |---|---|---|---|
 | `master` / `develop` | — | PRD v0.1.2까지 (`d21d7fa`). 둘이 같은 커밋 | develop에 아직 아무것도 머지 안 됨. **PRD v0.1.3은 로컬 수정본이라 아직 커밋 안 됨** |
 | `feature/data-pipeline` | 2개 (kyksc, 9/26~27) | 라벨 보정 + 16개 피처 + 5개 스플릿 스크립트, README 데이터 규칙·브랜치 전략 | **PR #1** 리뷰 대기 |
-| `feature/frontend-ui` | 1개 (곽정훈, 9/27) | 라우팅·채팅 UI·차트·이력·비교 | push됨 + **로컬에 커밋 안 된 변경 다수**(애니메이션·카카오맵·코드 분할) |
+| `feature/frontend-ui` | 9개 (곽정훈, 9/27~10/4) | 라우팅·채팅 UI·이력·비교·결과(지도·차트), 전 페이지 Business Garden 디자인 | push됨 (10/04 기준). 채팅–API 연결·이력 50개 제한은 로컬 미커밋 |
 | `feature/model-training` | 0개 | — | 미착수 |
 | `feature/llm-chat` | 0개 | — | 미착수 |
 | `original_resault` | — | 초기 Next.js 프로토타입 (카카오맵, 상가/SGIS API) | 참고용, 머지 안 함 |
@@ -27,7 +27,7 @@
 **정리할 것**
 - [ ] 브랜치 이름이 README 규칙(`data/*`, `model/*`, `api/*`, `web/*`)과 다름 (실제는 `feature/*`). 규칙이나 이름 중 하나로 통일
 - [ ] `feature/frontend-ui`에 `scripts/build_franchise.py`, `explore_franchise.py`, `validate_franchise.py`가 들어가 있음. README 규칙상 `scripts/`는 A 소유 → 프론트 브랜치에서 빼고 data 쪽으로 옮기거나 삭제 (data-pipeline의 `franchise_features.py`가 역할을 대체)
-- [ ] `feature/frontend-ui` 로컬 변경사항 커밋·push 후 develop으로 PR
+- [ ] `feature/frontend-ui` 남은 로컬 변경(채팅–API 연결) 커밋·push 후 develop으로 PR
 - [ ] 주 1회 develop 통합 규칙 시작 (첫 대상: data-pipeline PR #1)
 
 ---
@@ -158,23 +158,32 @@ PRD 11장은 1주차에 끝냈어야 하는 결정인데 아직 열려 있는 �
 
 **완료**
 - [x] 라우팅 5개: `/` 홈 · `/chat` · `/history` · `/compare` · `/result/:id`
-- [x] 채팅 UI (목업 답변 애니메이션), 점수 카드, SHAP 막대 차트
-- [x] 이력 저장 (localStorage), 2~3개 선택 비교 화면
-- [x] 카카오맵 기반 지도 패널 (동 위치 중심 표시)
-- [x] 페이지 코드 분할 (recharts는 결과 페이지에서만 로드)
+- [x] 전 페이지 디자인 통일: 홈 "Business Garden" 컨셉(크림 종이·Fraunces/DM Mono·숲색 팔레트)을 채팅·이력·비교·결과에 적용
+- [x] 채팅 UI: 답변 모프 애니메이션, 점수 카드, 근거 목록(SHAP 값)
+- [x] 채팅 연출: 대기 중 왼쪽 정원에 꽃이 자람 (질문당 1송이, 7종, 최대 7송이 · 1280px 이상 화면), 배경에 무작위 새·꽃잎
+- [x] **채팅 → `api/client.ts`의 `chat()` 연결** → 예측 결과를 이력에 저장 → 답변 카드에서 결과 페이지로 이동
+  - 응답이 늦으면 막대가 기다렸다 도착 시 펼침, 요청 실패 시 오류 카드, 예측이 아닌 답변(되묻기 등)은 문장으로 표시
+  - 최근 3턴 대화 이력을 함께 전송 (PRD F3)
+- [x] 이력 저장 (localStorage, 최근 50개까지), 2~3개 선택 비교 화면
+- [x] 결과 페이지: 지도 중심 레이아웃(왼쪽 지도 · 오른쪽 점수·그래프 세로 열)
+- [x] 지도: 동 중심 반경 1km 원 + 같은 업종 점포 핀 (카카오 장소 검색 실시간 결과, 최대 45곳 표시 · 전체 개수 별도 표기), 핀 클릭 시 점포 카드
+- [x] SHAP 기여도 그래프: recharts 제거 후 직접 만든 좌우 발산 막대 (색약 구분 검증 통과) → 결과 페이지 번들 358KB → 10KB
 
-**지금 할 일 (4주차 더미 E2E 주도)**
-- [ ] `ChatContainer`(현재 자체 목업)를 `api/client.ts`의 `chat()`에 연결 → 예측 결과를 이력에 저장하고 결과 페이지로 연결
-- [ ] C와 응답 계약 확정: PRD 6장 API 초안(`answer`, `intent`, `prob`, `avg_diff`, `shap_top[]`)과 현재 `types/api.ts`(`reply`, `survivalProb`, `diffFromAvg`, `positives/negatives`) 필드명이 다름 → 한쪽으로 통일
-- [ ] 로딩·오류·슬롯 되묻기 응답 화면 처리
+**지금 할 일 (4주차 더미 E2E)**
+- [ ] C와 응답 계약 확정: PRD 6장 API 초안(`answer`, `intent`, `prob`, `avg_diff`, `shap_top[]`)과 현재 `types/api.ts`(`reply`, `survivalProb`, `diffFromAvg`, `positives/negatives`) 필드명이 다름 → 한쪽으로 통일. **형식이 다르면 채팅 화면이 멈출 수 있음**
+- [ ] 실제 백엔드 연결 테스트: `.env`의 `VITE_USE_MOCK=false` → 로컬 FastAPI(8000)는 vite 프록시로 바로 붙음
+- [ ] 응답 형식 검사 (형식이 틀리면 화면이 멈추는 대신 오류 카드) + 요청 대기 시간 제한(예: 30초)
+- [ ] 더미 응답 다양화: 지금은 어떤 질문에도 "전포동 카페 68점"이라 이력·비교 시연이 단조로움 → 동·업종별로 다른 더미
 - [ ] 면책 문구 표시 위치 (결과 페이지 하단 등)
+- [ ] 브라우저에서 전 페이지 화면 점검 (최근 작업은 빌드만 확인, 화면 확인 못 함)
 
 **이후**
 - [ ] `compare` 의도 응답이 오면 채팅에서 바로 비교 화면으로 연결
-- [ ] 지도에 주변 동종 점포 마커 (점포 좌표 API 정해지면)
+- [ ] 지도 핀을 모델 데이터의 점포 좌표로 교체 (백엔드가 좌표를 주면. 지금은 카카오 검색이라 모델 데이터와 다를 수 있음)
 - [ ] Text-to-SQL 결과 표/차트 표시 (F4)
 - [ ] 모바일 화면 점검
-- [ ] Vercel 배포: Root Directory `frontend`, `VITE_USE_MOCK=false`, `VITE_API_BASE_URL`, 카카오 JS 키 도메인 등록
+- [ ] Vercel 배포: Root Directory `frontend`, `VITE_USE_MOCK=false`, `VITE_API_BASE_URL`(백엔드 실제 주소 · 프록시는 개발 서버 전용), 카카오 JS 키 도메인 등록
+- [ ] 안 쓰는 코드 정리: `index.css`의 `logo-float`, `assets/bizu-wordmark.webp`
 
 ---
 
@@ -185,7 +194,7 @@ PRD 11장은 1주차에 끝냈어야 하는 결정인데 아직 열려 있는 �
 | 1 | 데이터 확보 검증, **11장 결정** | 데이터 확보는 완료 · 결정은 미완 → 0번 섹션 |
 | 2 | 수집·DB | raw 수집 완료 · Supabase 미착수 |
 | 3 | 라벨 생성 | 완료 (재등록 매칭 검수 100건 중 98건 정확) |
-| 4 | **더미 E2E** | C 더미 API + D 연결 필요 |
+| 4 | **더미 E2E** | D 쪽 연결 완료(더미 응답으로 동작) · C 더미 API + 응답 계약 확정 필요 |
 | 5 | 학습셋 완성 | 앞당겨 완료 · 누수 체크리스트만 남음 |
 | 6 | 베이스라인 v0~v2(+v2.1), 추가 피처 실험 시작 | B 착수 가능 · A는 7.3.2 ① 파생 피처 착수 가능 |
 | 7 | SHAP·통합 | |

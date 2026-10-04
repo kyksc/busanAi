@@ -2,6 +2,7 @@ import type { PredictResponse } from '../types/api'
 
 // 분석 이력. 백엔드에 이력 API가 생기기 전까지는 브라우저 localStorage에 저장한다.
 const KEY = 'analysis-history'
+const MAX_ITEMS = 50 // 이보다 많아지면 가장 오래된 것부터 지운다
 
 export interface HistoryItem {
   id: string
@@ -34,7 +35,8 @@ export function addHistory(question: string, prediction: PredictResponse): Histo
     question,
     prediction,
   }
-  saveHistory([item, ...loadHistory()])
+  // 최신이 맨 앞이므로 뒤(오래된 것)를 잘라 낸다
+  saveHistory([item, ...loadHistory()].slice(0, MAX_ITEMS))
   return item
 }
 
