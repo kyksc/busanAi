@@ -90,7 +90,8 @@
 ## 산출물 (C·D와의 계약)
 
 - `model/xgb_survival.pkl` (또는 버전 호환이 나은 xgboost `.json`) + `model/features.json`
-- SHAP 상위 긍정/부정 요인 각 3개를 뽑는 함수
+- SHAP 상위 긍정/부정 요인 각 3개를 뽑는 함수 → `model/predict.py`의 `predict()` (점수 + 요인. `model/score_ref.json`과 함께 사용, 만드는 노트북은 `notebooks/10_save_v3.ipynb`)
+  - SHAP은 XGBoost 내장 `pred_contribs`로 계산한다 (백엔드에 shap 라이브러리 불필요)
   - `인허가_영업연수`·`업종`은 제외한다 (서비스 입력에서 영업연수는 항상 0, 업종은 사용자가 고른 값이라 설명이 되지 않음. 2026-10-05 결정)
 - 피처 키 → 사람이 읽는 라벨 매핑표 (예: `station_dist` → "역 접근성 (서면역 280m)"). 형식이 정해지면 C·D와 먼저 공유
 
