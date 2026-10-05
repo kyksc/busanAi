@@ -50,6 +50,17 @@ export default function ResultPage() {
           <ShapChart prediction={item.prediction} />
         </aside>
       </div>
+
+      {/* 면책 문구 (PRD 9장). 점수를 확정 판정으로 받아들이지 않도록 결과 바로 아래에 둔다 */}
+      <footer className="mt-10 border-t border-line pt-4 text-[12px] leading-relaxed break-keep text-sub">
+        <p>
+          <span className="mr-2 font-dm-mono text-[10px] tracking-[.08em] uppercase">Notice</span>
+          이 점수는 과거 데이터 기반의 통계적 추정이며, 창업 결정의 유일한 근거가 될 수 없습니다.
+        </p>
+        <p className="mt-1">
+          개별 브랜드(특정 프랜차이즈 상호)별 차이는 예측하지 않으며, 프랜차이즈 여부만 반영합니다.
+        </p>
+      </footer>
     </div>
   )
 }
