@@ -10,6 +10,8 @@ export interface KakaoLatLng {
 export interface KakaoMap {
   setCenter(latlng: KakaoLatLng): void
   setBounds(bounds: KakaoLatLngBounds): void
+  getLevel(): number
+  setLevel(level: number, opts?: { animate?: boolean }): void
   relayout(): void
   addControl(control: unknown, position: unknown): void
 }

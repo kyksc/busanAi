@@ -200,6 +200,20 @@ html.garden-snap {
   .logo-float { animation: none; }
 }
 
+/* 결과 페이지 지도: 테두리 대신 가장자리를 종이 배경으로 서서히 지운다 (MapPanel).
+   가로·세로 띠를 교집합으로 겹쳐 네 변이 같은 폭(56px)으로 흐려지고,
+   왼쪽 아래 카카오 로고 자리는 둥근 얼룩 모양으로 다시 살려 둔다 (지도 저작권 표시는 가리면 안 된다) */
+.map-feather {
+  --fade: 56px;
+  --mask-logo: radial-gradient(ellipse 150px 52px at left bottom, #000 55%, transparent);
+  --mask-x: linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+  --mask-y: linear-gradient(to bottom, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+  -webkit-mask-image: var(--mask-logo), var(--mask-x), var(--mask-y);
+  -webkit-mask-composite: source-over, source-in;
+  mask-image: var(--mask-logo), var(--mask-x), var(--mask-y);
+  mask-composite: add, intersect;
+}
+
 /* 카카오맵 위 동 이름 라벨 (MapPanel의 CustomOverlay). 검색 반경의 중심에 놓인다 */
 .map-label {
   padding: 6px 12px;
