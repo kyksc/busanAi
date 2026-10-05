@@ -1,3 +1,4 @@
+import { parsePrediction } from '../api/validate'
 import type { PredictResponse } from '../types/api'
 
 // 분석 이력. 백엔드에 이력 API가 생기기 전까지는 브라우저 localStorage에 저장한다.
@@ -14,7 +15,20 @@ export interface HistoryItem {
 export function loadHistory(): HistoryItem[] {
   try {
     const raw = localStorage.getItem(KEY)
-    return raw ? (JSON.parse(raw) as HistoryItem[]) : []
+    const list: unknown = raw ? JSON.parse(raw) : []
+    // 예전 형식으로 저장됐거나 손상된 항목은 화면(이력·비교·결과)을 멈추게 하지 않도록 조용히 뺀다
+    return Array.isArray(list) ? list.flatMap(toItem) : []
+  } catch {
+    return []
+  }
+}
+
+function toItem(v: unknown): HistoryItem[] {
+  if (typeof v !== 'object' || v === null) return []
+  const { id, createdAt, question, prediction } = v as Record<string, unknown>
+  if (typeof id !== 'string' || typeof createdAt !== 'string' || typeof question !== 'string') return []
+  try {
+    return [{ id, createdAt, question, prediction: parsePrediction(prediction) }]
   } catch {
     return []
   }
