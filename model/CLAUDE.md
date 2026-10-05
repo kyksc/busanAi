@@ -96,6 +96,8 @@
 - 피처 키 → 사람이 읽는 문장 → `model/predict.py`의 `FEATURE_TEXT`. `predict()` 결과 요인마다 `text`로 들어간다 (예: `반경 300m 안 카페 65곳 (상위 9%)`). C 초안의 `positive_factors`·`negative_factors`(문장 목록)에 그대로 넣을 수 있다
   - 입력하지 않았거나 값이 없는 피처(면적 기본값, `역이용객수` 결측)는 요인에서 뺀다
 
+- 동 × 업종 점수표 `model/area_scores.json` (`notebooks/11_area_scores.ipynb`): 백엔드가 동 이름만 받을 때 쓴다. 점수는 같은 업종·같은 프랜차이즈 설정 안 동 백분위. 방식 확정은 팀 결정 대기
+
 ## 환경
 
 - Mac·Windows 각자 프로젝트 루트에 `.venv`를 만든다. `.venv`는 운영체제별이라 공유하지 않는다
