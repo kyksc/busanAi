@@ -11,6 +11,7 @@ xgboost가 필요하다 (requirements-model.txt). 실행: python compare_version
       점수 = 업종 안에서 동들의 생존 확률 중앙값을 백분위로 바꾼 값 (0~100, PRD 11.3 추천 방식).
 출력: docs/data/version_comparison.md, data/processed/versions/comparison/*.csv
 """
+import sys
 import warnings
 from pathlib import Path
 
@@ -26,7 +27,12 @@ import json
 
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parent.parent
-TRAIN_SPLITS = ["train_2020", "train_2021", "train"]
+# --all-years: 관측 2020~2024(라벨 2025까지) 5개 스플릿을 모두 학습에 쓰는 최종(서비스용) 모델.
+# val·test가 학습에 들어가므로 이 모델의 AUC는 정직한 평가가 아니다 (참고용). 기존 모델은 덮어쓰지 않는다.
+ALL_YEARS = "--all-years" in sys.argv
+TRAIN_SPLITS = ["train_2020", "train_2021", "train", "val", "test"] if ALL_YEARS else ["train_2020", "train_2021", "train"]
+MODEL_DIRNAME = "models_all_years" if ALL_YEARS else "models"
+OUT_SUFFIX = "_all_years" if ALL_YEARS else ""
 SEEDS = (0, 1, 2)
 MIN_SITES = 5
 QUESTIONS = [
@@ -65,7 +71,7 @@ def fit(version, feats, train):
                               tree_method="hist", enable_categorical=True, random_state=s)
         m.fit(train[feats], 1 - train["survived"])
         models.append(m)
-        mdir = OUT_DIR / version / "models"
+        mdir = OUT_DIR / version / MODEL_DIRNAME
         mdir.mkdir(exist_ok=True)
         m.save_model(mdir / f"xgb_s{s}.json")
     return models
@@ -105,11 +111,13 @@ def main():
     for t in score_tables.values():
         keys = keys.intersection(t.index)
 
-    lines = ["# 피처 구성 버전 비교 (같은 질문, 다른 모델)", "",
-             "`scripts/compare_versions.py`로 생성. 학습 2020~2022, 인허가 매칭 점포, 얕은 XGBoost(시드 3개). "
+    train_text = ("학습 2020~2024 관측(라벨 2025까지) 전체, **val·test 포함이라 AUC는 참고용(학습 데이터 점수)**"
+                  if ALL_YEARS else "학습 2020~2022")
+    lines = ["# 피처 구성 버전 비교 (같은 질문, 다른 모델)" + (" - 전체 연도 학습" if ALL_YEARS else ""), "",
+             f"`scripts/compare_versions.py{' --all-years' if ALL_YEARS else ''}`로 생성. {train_text}, 인허가 매칭 점포, 얕은 XGBoost(시드 3개). "
              "점수 = 업종 안에서 동 생존 확률 중앙값의 백분위(0~100). 2024-12 기준 그 동의 점포 자리들로 계산했고 "
              "영업연수는 0, 시설면적은 업종 중앙값으로 맞췄다.", "",
-             "## 1. 모델 성능 (val 2023 -> 2024, 인허가 매칭 점포)", "",
+             "## 1. 모델 성능 (val 2023 -> 2024, 인허가 매칭 점포" + (", 학습에 포함된 데이터라 부풀려짐)" if ALL_YEARS else ")"), "",
              "| 버전 | 피처 수 | AUC |", "|---|---:|---:|"]
     for v, r in results.items():
         lines.append(f"| {v} | {len(VERSIONS[v])} | {r['auc']:.3f} |")
@@ -155,9 +163,9 @@ def main():
         lines.append(f"| {gu} {dong} {ind} | {score_tables['A_base'].loc[(gu, dong, ind), 'score']:.0f} | "
                      f"{score_tables['F_compact'].loc[(gu, dong, ind), 'score']:.0f} | {dv:+.0f} |")
 
-    out = ROOT / "docs" / "data" / "version_comparison.md"
+    out = ROOT / "docs" / "data" / f"version_comparison{OUT_SUFFIX}.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    cmp_dir = OUT_DIR / "comparison"
+    cmp_dir = OUT_DIR / f"comparison{OUT_SUFFIX}"
     cmp_dir.mkdir(exist_ok=True)
     pd.DataFrame(q_rows).to_csv(cmp_dir / "question_answers.csv", index=False, encoding="utf-8-sig")
     for v, t in score_tables.items():

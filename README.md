@@ -86,7 +86,11 @@ python history_features.py     # 과거 폐업 이력 후보 (같은 주소·반
 python license_features.py     # 인허가 매칭·영업연수·시설면적 (편의점은 담배소매업으로 매칭)
 python landprice_features.py   # 개별공시지가 (효과 없음, 기록용. data/raw/AL_D151_26_*.csv 필요)
 python mobility_features.py    # 시간대(오전·오후·심야) 유동 + 대략적 매출 조합 (openpyxl 필요)
-python make_versions.py        # 피처 구성 4개 버전 parquet -> data/processed/versions/{A_base,B_prev_all,E_all,F_compact}/
+python hourly_features.py      # 시간대별 소비매출 + 생활인구(주거·직장·방문) (openpyxl 필요)
+python rent_features.py        # 상권 임대료 (한국부동산원 임대동향, 소규모 상가)
+python make_versions.py        # 피처 구성 6개 버전 parquet -> data/processed/versions/{A_base,B_prev_all,E_all,F_compact,G_hourly,H_hourly_rent}/
+python compare_versions.py [--all-years]   # 버전별 모델 학습(xgboost 필요). --all-years는 2020~2024 관측 전체로 학습한 서비스용
+python demo_questions.py [--all-years]     # 발표 데모 질문 6개를 버전별로 답 -> docs/data/demo_questions*.md
 python license_history_features.py  # 인허가 기반 자리 장기 이력·주변 동종 흐름 (효과 없음, 기록용)
 python license_catalog.py      # (선택) data/raw/license 전체 카탈로그 -> docs/data/license_catalog.md
 python export_supabase.py      # Supabase 적재용 CSV -> data/interim/supabase/ (스키마: docs/data/supabase_schema.sql)

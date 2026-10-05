@@ -9,6 +9,8 @@
   B_prev_all   A + 1인가구비율·세대당인구 + 이전에 추가한 그룹 전부      0.646 / 0.680
   E_all        B + 이동(8) + 매출 조합(9)                          0.644 / 0.682
   F_compact    A + 이동(8) + 매출 조합(9)                          0.652 / 0.691
+  G_hourly     F + 시간대별 소비매출(7) + 생활인구 주거·직장·방문(8) + 시간 조합(4)
+  H_hourly_rent  G + 상권 임대료(7)
 
 각 parquet에는 메타 컬럼, 라벨(survived), 필터용 컬럼(인허가_매칭, 신규개업)과 그 버전의 피처 컬럼만 들어 있다.
 값은 원본 그대로다 (결측은 NaN). features.json의 percentile_by_year에 있는 컬럼은 학습 전에 스플릿(연도)
@@ -35,13 +37,18 @@ PREV_GROUPS = ["license_size", "anchor_poi", "floor", "past_closure", "spot_hist
 A = CAT + CORE12 + FEATURE_GROUPS["license_basic"]
 MOB_SALES = FEATURE_GROUPS["mobility"] + FEATURE_GROUPS["sales_proxy"]
 B = A + HOUSE + [f for g in PREV_GROUPS for f in FEATURE_GROUPS[g]]
+HOURLY = FEATURE_GROUPS["hourly_sales"] + FEATURE_GROUPS["living_pop"] + FEATURE_GROUPS["hourly_combo"]
+G = A + MOB_SALES + HOURLY
 VERSIONS = {
     "A_base": A,
     "B_prev_all": B,
     "E_all": B + MOB_SALES,
     "F_compact": A + MOB_SALES,
+    "G_hourly": G,
+    "H_hourly_rent": G + FEATURE_GROUPS["rent"],
 }
-VAL_AUC = {"A_base": "0.651 / 0.688", "B_prev_all": "0.646 / 0.680", "E_all": "0.644 / 0.682", "F_compact": "0.652 / 0.691"}
+VAL_AUC = {"A_base": "0.651 / 0.688", "B_prev_all": "0.646 / 0.680", "E_all": "0.644 / 0.682", "F_compact": "0.652 / 0.691",
+           "G_hourly": "docs/data/version_comparison.md 참고", "H_hourly_rent": "docs/data/version_comparison.md 참고"}
 KEEP = META + ["관측시점", "생존판정시점", "survived", "신규개업", "인허가_매칭"]
 
 

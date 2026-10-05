@@ -1,5 +1,6 @@
 """
-발표용 데모 질문 6개를 피처 구성 4개 버전(A_base, B_prev_all, E_all, F_compact)으로 각각 답해 비교한다.
+발표용 데모 질문 6개를 피처 구성 버전(make_versions.py의 VERSIONS: A_base, B_prev_all, E_all, F_compact,
+G_hourly, H_hourly_rent)으로 각각 답해 비교한다.
 compare_versions.py가 학습·저장한 모델(data/processed/versions/*/models)을 쓴다. xgboost 필요.
 
 질문
@@ -9,6 +10,7 @@ compare_versions.py가 학습·저장한 모델(data/processed/versions/*/models
   4 전포동 vs 서면 카페 비교           서면은 법정동 부전동(부산진구)으로 본다
   5 전포동 카페 점수와 이유            SHAP(내장 TreeSHAP) 기여도 상위 요인
   6 전포동 상권 데이터 조회            유동(이동), 업종 분포, 경쟁 강도 (모델과 무관한 조회)
+--all-years를 주면 compare_versions.py --all-years가 학습한 전체 연도 모델(2020~2024 관측)로 답한다.
 
 점수 = 업종 안에서 행정동들의 생존 확률 중앙값을 백분위로 바꾼 값 (0~100). 계산 방식은 compare_versions.py와 같다.
 출력: docs/data/demo_questions.md
@@ -22,7 +24,7 @@ import pandas as pd
 import xgboost as xgb
 
 from build_labels import load_rows
-from compare_versions import MIN_SITES, OUT_DIR, SEEDS, prepare, predict
+from compare_versions import ALL_YEARS, MIN_SITES, MODEL_DIRNAME, OUT_DIR, OUT_SUFFIX, SEEDS, prepare, predict
 from make_versions import VERSIONS
 
 warnings.filterwarnings("ignore")
@@ -34,7 +36,7 @@ def load_models(version):
     out = []
     for s in SEEDS:
         m = xgb.XGBClassifier(enable_categorical=True, tree_method="hist")
-        m.load_model(OUT_DIR / version / "models" / f"xgb_s{s}.json")
+        m.load_model(OUT_DIR / version / MODEL_DIRNAME / f"xgb_s{s}.json")
         out.append(m)
     return out
 
@@ -95,8 +97,9 @@ def main():
         print(f"{version}: 점포 자리 {len(site):,}개")
 
     versions = list(VERSIONS)
-    L = ["# 발표 데모 질문 6개 x 버전 4개", "",
-         "`scripts/demo_questions.py`로 생성. 모델은 `compare_versions.py`가 학습한 것(2020~2022 학습, 인허가 매칭 점포, 시드 3개). "
+    model_text = ("전체 연도 학습(2020~2024 관측, 라벨 2025까지, 서비스용)" if ALL_YEARS else "2020~2022 학습")
+    L = [f"# 발표 데모 질문 6개 x 버전 {len(VERSIONS)}개" + (" - 전체 연도 학습" if ALL_YEARS else ""), "",
+         f"`scripts/demo_questions.py{' --all-years' if ALL_YEARS else ''}`로 생성. 모델은 `compare_versions.py`가 학습한 것({model_text}, 인허가 매칭 점포, 시드 3개). "
          "점수 = 업종 안에서 행정동 생존 확률 중앙값의 백분위(0~100, 높을수록 생존에 유리). "
          "2024-12 기준 그 지역에 있는 점포 자리들로 계산했고 영업연수 0, 시설면적은 업종 중앙값으로 맞췄다.", ""]
 
@@ -189,7 +192,7 @@ def main():
     for col in ["반경300m_동종업종수", "반경300m_전체점포수", "반경300m_밀도", "동업종_점포당일매출"]:
         L.append(f"| {col} | {describe(cafe, col)} |")
 
-    out = ROOT / "docs" / "data" / "demo_questions.md"
+    out = ROOT / "docs" / "data" / f"demo_questions{OUT_SUFFIX}.md"
     out.write_text("\n".join(L) + "\n", encoding="utf-8")
     print(f"-> {out}")
 

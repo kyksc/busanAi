@@ -1,7 +1,7 @@
 """
 최종 학습셋을 parquet으로 만든다 (PRD 7.5 data/processed, 12장 5주차).
 
-입력: data/interim/sangga_4industries_mobility_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
+입력: data/interim/sangga_4industries_rent_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
 출력: data/processed/{train,val,test}.parquet
 
 피처는 PRD 7.3의 15개 + 프랜차이즈 여부 1개. 결측은 채우지 않고 NaN으로 둔다
@@ -66,6 +66,12 @@ EXTRA_FEATURES = [
     "오전이동비율", "오후이동비율", "심야이동비율",
     "동업종_일평균매출", "동업종_일평균건수", "동업종_객단가", "동업종_점포당일매출",
     "업종관련_이동량", "업종관련_점포당이동량", "업종관련_이동당_매출", "동업종_매출_대_이동량", "동업종_매출_대_인구",
+    "시간매출_오전_일평균", "시간매출_오후_일평균", "시간매출_심야_일평균", "시간매출_오전비중", "시간매출_심야비중",
+    "시간객단가_오후", "시간객단가_심야",
+    "생활_방문_오전", "생활_방문_오후", "생활_방문_심야", "생활_직장_오후", "생활_주거_심야",
+    "생활_방문비중_오후", "생활_직장비중_오후", "생활_주야간인구비",
+    "업종관련_방문인구", "업종관련_점포당방문인구", "업종관련_시간매출", "업종관련_방문당_매출",
+    "임대료_최근접상권", "최근접상권거리", "임대료_가중평균", "임대료_상대", "임대료_변화율", "일임대료_추정", "매출_대_임대료",
 ]
 CATEGORICAL = ["업종", "구"]
 
@@ -76,7 +82,7 @@ META = ["상가업소번호", "상호명", "지점명", "행정동명", "도로�
 
 
 def build_split(base_period, compare_period):
-    in_path = INTERIM_DIR / f"sangga_4industries_mobility_{base_period}_{compare_period}.csv"
+    in_path = INTERIM_DIR / f"sangga_4industries_rent_{base_period}_{compare_period}.csv"
     df = pd.read_csv(in_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
 
     out = df[META].copy()
@@ -84,7 +90,8 @@ def build_split(base_period, compare_period):
         col = df[src].replace("", pd.NA)
         out[dst] = col.astype("category") if dst in CATEGORICAL else pd.to_numeric(col)
     for col in EXTRA_FEATURES:
-        out[col] = pd.to_numeric(df[col].replace("", pd.NA))
+        # 0으로 나눈 비율 피처가 inf로 들어올 수 있어 결측으로 바꾼다 (xgboost가 inf를 받지 못한다)
+        out[col] = pd.to_numeric(df[col].replace("", pd.NA)).replace([float("inf"), float("-inf")], pd.NA)
     for col in EXTRA_CATEGORICAL:
         out[col] = df[col].replace("", pd.NA).astype("category")
     new_ids = pd.read_csv(INTERIM_DIR / f"new_openings_{base_period}.csv", dtype=str)
@@ -122,6 +129,13 @@ FEATURE_GROUPS = {
     "sales_proxy": ["동업종_일평균매출", "동업종_일평균건수", "동업종_객단가", "동업종_점포당일매출",
                     "업종관련_이동량", "업종관련_점포당이동량", "업종관련_이동당_매출", "동업종_매출_대_이동량",
                     "동업종_매출_대_인구"],
+    "hourly_sales": ["시간매출_오전_일평균", "시간매출_오후_일평균", "시간매출_심야_일평균", "시간매출_오전비중",
+                     "시간매출_심야비중", "시간객단가_오후", "시간객단가_심야"],
+    "living_pop": ["생활_방문_오전", "생활_방문_오후", "생활_방문_심야", "생활_직장_오후", "생활_주거_심야",
+                   "생활_방문비중_오후", "생활_직장비중_오후", "생활_주야간인구비"],
+    "hourly_combo": ["업종관련_방문인구", "업종관련_점포당방문인구", "업종관련_시간매출", "업종관련_방문당_매출"],
+    "rent": ["임대료_최근접상권", "최근접상권거리", "임대료_가중평균", "임대료_상대", "임대료_변화율", "일임대료_추정",
+             "매출_대_임대료"],
     "license_kind": ["인허가_업태"],
 }
 # 2023-12 원본 누락(약 5%)의 영향을 받는 피처. 연도 안 백분위로 바꿔 쓸 것 (leakage_checklist.md §3)
