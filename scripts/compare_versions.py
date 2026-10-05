@@ -22,7 +22,7 @@ from scipy.stats import spearmanr
 from sklearn.metrics import roc_auc_score
 
 from build_labels import load_rows
-from make_versions import VERSIONS, OUT_DIR
+from make_versions import DEFAULT_PARAMS, VERSIONS, VERSION_PARAMS, OUT_DIR
 import json
 
 warnings.filterwarnings("ignore")
@@ -68,8 +68,8 @@ def prepare(version):
 def fit(version, feats, train):
     models = []
     for s in SEEDS:
-        m = xgb.XGBClassifier(max_depth=3, learning_rate=0.05, n_estimators=300, subsample=0.8, colsample_bytree=0.8,
-                              tree_method="hist", enable_categorical=True, random_state=s)
+        params = {**DEFAULT_PARAMS, **VERSION_PARAMS.get(version, {})}
+        m = xgb.XGBClassifier(tree_method="hist", enable_categorical=True, random_state=s, **params)
         m.fit(train[feats], 1 - train["survived"])
         models.append(m)
         mdir = OUT_DIR / version / MODEL_DIRNAME
@@ -99,7 +99,8 @@ def main():
     results, areas = {}, {}
     for version in VERSIONS:
         spec, feats, train, val, test = prepare(version)
-        models = load_saved(version) if REUSE_MODELS else fit(version, feats, train)
+        saved = (OUT_DIR / version / MODEL_DIRNAME / "xgb_s0.json").exists()
+        models = load_saved(version) if (REUSE_MODELS and saved) else fit(version, feats, train)
         val_pred = predict(models, val, feats)
         auc = roc_auc_score(1 - val["survived"], val_pred)
 

@@ -46,9 +46,17 @@ VERSIONS = {
     "F_compact": A + MOB_SALES,
     "G_hourly": G,
     "H_hourly_rent": G + FEATURE_GROUPS["rent"],
+    "J_best": A + MOB_SALES,  # 자동 선택 결과: 피처 구성은 F와 같고 규제를 강하게 건 설정 (docs/data/feature_selection.md)
+}
+DEFAULT_PARAMS = dict(max_depth=3, learning_rate=0.05, n_estimators=300, subsample=0.8, colsample_bytree=0.8)
+# 연도 옮겨 가는 2폴드 평균 AUC 0.6455 (기본 설정의 F는 0.6381). A_base 피처 + 같은 방식 0.6446과 동률
+VERSION_PARAMS = {
+    "J_best": dict(max_depth=3, learning_rate=0.015, n_estimators=600, subsample=0.7, colsample_bytree=0.25,
+                   min_child_weight=40),
 }
 VAL_AUC = {"A_base": "0.651 / 0.688", "B_prev_all": "0.646 / 0.680", "E_all": "0.644 / 0.682", "F_compact": "0.652 / 0.691",
-           "G_hourly": "docs/data/version_comparison.md 참고", "H_hourly_rent": "docs/data/version_comparison.md 참고"}
+           "G_hourly": "docs/data/version_comparison.md 참고", "H_hourly_rent": "docs/data/version_comparison.md 참고",
+           "J_best": "docs/data/version_comparison.md 참고"}
 KEEP = META + ["관측시점", "생존판정시점", "survived", "신규개업", "인허가_매칭"]
 
 
@@ -66,6 +74,7 @@ def main():
             "n_features": len(feats),
             "categorical": [c for c in CATEGORICAL + EXTRA_CATEGORICAL if c in feats],
             "percentile_by_year": [c for c in PERCENTILE_BY_YEAR if c in feats],
+            "xgb_params": {**DEFAULT_PARAMS, **VERSION_PARAMS.get(version, {})},
             "label": "survived (1 = 생존, 0 = 폐업)",
             "train_filter_note": "서비스 기준 평가는 인허가_매칭 == 1 점포만. 이 컬럼은 필터용이라 피처에 넣지 않았다 (E·B·A 모두 제외)",
             "never_feature": [c for c in KEEP if c not in ("인허가_매칭",)] + ["인허가_매칭"],
