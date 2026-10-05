@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # --all-years: 관측 2020~2024(라벨 2025까지) 5개 스플릿을 모두 학습에 쓰는 최종(서비스용) 모델.
 # val·test가 학습에 들어가므로 이 모델의 AUC는 정직한 평가가 아니다 (참고용). 기존 모델은 덮어쓰지 않는다.
 ALL_YEARS = "--all-years" in sys.argv
+REUSE_MODELS = "--reuse-models" in sys.argv  # 저장된 모델을 다시 학습하지 않고 불러온다
 TRAIN_SPLITS = ["train_2020", "train_2021", "train", "val", "test"] if ALL_YEARS else ["train_2020", "train_2021", "train"]
 MODEL_DIRNAME = "models_all_years" if ALL_YEARS else "models"
 OUT_SUFFIX = "_all_years" if ALL_YEARS else ""
@@ -81,13 +82,26 @@ def predict(models, df, feats):
     return np.mean([m.predict_proba(df[feats])[:, 1] for m in models], axis=0)
 
 
+def load_saved(version):
+    out = []
+    for s in SEEDS:
+        m = xgb.XGBClassifier(enable_categorical=True, tree_method="hist")
+        m.load_model(OUT_DIR / version / MODEL_DIRNAME / f"xgb_s{s}.json")
+        out.append(m)
+    return out
+
+
+ENSEMBLE = "I_ensemble"
+
+
 def main():
     legal = {r["상가업소번호"]: (r["시군구명"], r["법정동명"]) for r in load_rows("202412")}
     results, areas = {}, {}
     for version in VERSIONS:
         spec, feats, train, val, test = prepare(version)
-        models = fit(version, feats, train)
-        auc = roc_auc_score(1 - val["survived"], predict(models, val, feats))
+        models = load_saved(version) if REUSE_MODELS else fit(version, feats, train)
+        val_pred = predict(models, val, feats)
+        auc = roc_auc_score(1 - val["survived"], val_pred)
 
         site = test.copy()
         site["인허가_영업연수"] = 0.0
@@ -96,8 +110,22 @@ def main():
         site["p_close"] = predict(models, site, feats)
         site["survival"] = 1 - site["p_close"]
         site["구_법정동"] = site["상가업소번호"].map(legal)
-        results[version] = {"auc": auc, "site": site}
+        results[version] = {"auc": auc, "site": site, "val_pred": val_pred, "val_y": 1 - val["survived"].values}
         print(f"{version}: 피처 {len(feats)}개, 학습 {len(train):,}행, val(매칭) AUC {auc:.3f}")
+
+    # 앙상블: 버전별 폐업 확률의 평균. 점포 자리 행 순서가 버전마다 같으므로 그대로 평균한다.
+    members = list(results)
+    ens_site = results[members[0]]["site"].copy()
+    ens_site["p_close"] = np.mean([results[v]["site"]["p_close"].values for v in members], axis=0)
+    ens_site["survival"] = 1 - ens_site["p_close"]
+    ens_auc = roc_auc_score(results[members[0]]["val_y"], np.mean([results[v]["val_pred"] for v in members], axis=0))
+    results[ENSEMBLE] = {"auc": ens_auc, "site": ens_site}
+    print(f"{ENSEMBLE}: {len(members)}개 버전 평균, val(매칭) AUC {ens_auc:.3f}")
+    ens_dir = OUT_DIR / ENSEMBLE
+    ens_dir.mkdir(exist_ok=True)
+    (ens_dir / f"ensemble{OUT_SUFFIX}.json").write_text(json.dumps(
+        {"method": "버전별 폐업 확률(시드 3개 평균)의 단순 평균", "members": members, "models_dir": MODEL_DIRNAME,
+         "val_auc_service_basis": round(ens_auc, 4)}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     # 모든 (행정동, 업종) 지역의 점수
     score_tables = {}
@@ -120,10 +148,11 @@ def main():
              "## 1. 모델 성능 (val 2023 -> 2024, 인허가 매칭 점포" + (", 학습에 포함된 데이터라 부풀려짐)" if ALL_YEARS else ")"), "",
              "| 버전 | 피처 수 | AUC |", "|---|---:|---:|"]
     for v, r in results.items():
-        lines.append(f"| {v} | {len(VERSIONS[v])} | {r['auc']:.3f} |")
+        n_feat = len(VERSIONS[v]) if v in VERSIONS else f"{len(VERSIONS)}개 모델 평균"
+        lines.append(f"| {v} | {n_feat} | {r['auc']:.3f} |")
 
     lines += ["", "## 2. 질문별 답 (점수 0~100 / 생존 확률 %)", "",
-              "| 질문 | 점포 자리 수 | " + " | ".join(VERSIONS) + " | 점수 최대 차이 |", "|---|---:|" + "---:|" * (len(VERSIONS) + 1)]
+              "| 질문 | 점포 자리 수 | " + " | ".join(results) + " | 점수 최대 차이 |", "|---|---:|" + "---:|" * (len(results) + 1)]
     q_rows = []
     for dong, industry in QUESTIONS:
         cells, scores, n = [], [], None
@@ -145,7 +174,7 @@ def main():
 
     lines += ["", "## 3. 버전 간 순위 일치도 (모든 행정동 x 업종, 점수 기준)", "",
               "| 비교 | Spearman | 업종별 상위 20% 겹침 |", "|---|---:|---:|"]
-    names = list(VERSIONS)
+    names = list(results)
     base = names[0]
     for other in names[1:]:
         a, b = score_tables[base].loc[keys, "score"], score_tables[other].loc[keys, "score"]
