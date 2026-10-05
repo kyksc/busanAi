@@ -33,6 +33,28 @@ ROOT = OUT_DIR.parent.parent.parent
 INDUSTRIES = ["카페", "편의점", "미용실", "치킨"]
 
 
+def budget_section(budget_thousand_won, year=2024):
+    """업종별로 창업 금액 합계가 예산 이하인 프랜차이즈 브랜드 비율과 대표 브랜드(가맹점 수 상위)."""
+    from brand_features import INDUSTRY_MAP
+    raw = ROOT / "data" / "raw"
+    cost = pd.read_csv(raw / f"ftc_brand_startup_{year}.csv", dtype=str, encoding="utf-8-sig")
+    stats = pd.read_csv(raw / f"ftc_brand_stats_{year}.csv", dtype=str, encoding="utf-8-sig")
+    cost["smtnAmt"] = pd.to_numeric(cost["smtnAmt"], errors="coerce")
+    stats["frcsCnt"] = pd.to_numeric(stats["frcsCnt"], errors="coerce").fillna(0)
+    # 두 파일의 법인명 표기가 달라 브랜드명으로만 합친다 (같은 브랜드명이 여럿이면 가맹점 수가 큰 쪽)
+    d = cost.merge(stats.groupby("brandNm", as_index=False)["frcsCnt"].max(), on="brandNm", how="left")
+    d = d[d["smtnAmt"] > 0]
+    out = ["", f"**예산 {budget_thousand_won // 10000:,}천만 원({budget_thousand_won:,}천원) 이하 프랜차이즈 브랜드** (공정위 {year})", "",
+           "| 업종 | 브랜드 수 | 예산 이하 비율 | 창업 금액 중앙값 | 예산 이하 대표 브랜드 (가맹점 수 상위) |", "|---|---:|---:|---:|---|"]
+    for industry in INDUSTRIES:
+        sub = d[d["indutyMlsfcNm"].isin(INDUSTRY_MAP[industry])]
+        ok = sub[sub["smtnAmt"] <= budget_thousand_won]
+        top = ok.sort_values("frcsCnt", ascending=False).head(3)["brandNm"].str.replace(r"\(.*?\)", "", regex=True).tolist()
+        out.append(f"| {industry} | {len(sub):,} | {len(ok) / max(len(sub), 1):.0%} | {sub['smtnAmt'].median() / 10:,.0f}만원 | "
+                   + ", ".join(top) + " |")
+    return out
+
+
 def load_models(version):
     out = []
     for s in SEEDS:
@@ -130,7 +152,9 @@ def main():
 
     # 2
     L += ["", "## 2. 부산 남구, 예산 3천만 원으로 창업할 업종 추천", "",
-          "**예산 조건은 반영하지 못했다.** 업종별 창업 비용(보증금·권리금·인테리어) 데이터가 없다. 남구 안에서 업종별 평균 생존 확률 순위만 보여준다.", "",
+          "예산은 공정위 브랜드별 창업 금액(2024 기준)으로 반영한다. **창업 금액 합계 = 가맹금 + 교육비 + 보증금 + 기타이며 "
+          "인테리어·임대차 보증금·권리금은 포함되지 않는다** (실제 창업 비용보다 작다). 개인 창업은 이 데이터에 없다. "
+          "남구 안에서 업종별 평균 생존 확률 순위는 아래와 같다.", "",
           "| 순위 | " + " | ".join(versions) + " |", "|---:|" + "---|" * len(versions)]
     for v in versions:
         s = runs[v]["site"]
@@ -138,6 +162,7 @@ def main():
         ranks[v] = [f"{i} ({x * 100:.1f}%)" for i, x in s.items()]
     for k in range(len(INDUSTRIES)):
         L.append(f"| {k + 1} | " + " | ".join(ranks[v][k] for v in versions) + " |")
+    L += budget_section(30000)
 
     # 3
     L += ["", "## 3. 부산 남구 카페 차리기 좋은 지역 Top5 (점수)", "",

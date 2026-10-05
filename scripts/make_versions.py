@@ -47,16 +47,24 @@ VERSIONS = {
     "G_hourly": G,
     "H_hourly_rent": G + FEATURE_GROUPS["rent"],
     "J_best": A + MOB_SALES,  # 자동 선택 결과: 피처 구성은 F와 같고 규제를 강하게 건 설정 (docs/data/feature_selection.md)
+    "K_index": A + MOB_SALES + FEATURE_GROUPS["industry_index"],  # J_best + 업종 경기(서비스업생산지수)
+    "L_rent": A + MOB_SALES + FEATURE_GROUPS["industry_index"] + FEATURE_GROUPS["rent"],  # K + 시점별 상권 임대료
+    "M_brand": A + MOB_SALES + FEATURE_GROUPS["industry_index"] + FEATURE_GROUPS["brand"],  # K + 공정위 브랜드 통계
+    # 중복 제거 + 불필요한 그룹 제거: M_brand에서 이동·매출 조합·본사 정보를 빼고 업종 경기·브랜드(본사 제외)만 남김.
+    # val 0.706 (M_brand 53개와 같고 피처 31개). docs/data/feature_selection_fine.md 참고
+    "N_best": A + FEATURE_GROUPS["industry_index"] + [f for f in FEATURE_GROUPS["brand"] if not f.startswith("본사_")],
 }
 DEFAULT_PARAMS = dict(max_depth=3, learning_rate=0.05, n_estimators=300, subsample=0.8, colsample_bytree=0.8)
 # 연도 옮겨 가는 2폴드 평균 AUC 0.6455 (기본 설정의 F는 0.6381). A_base 피처 + 같은 방식 0.6446과 동률
-VERSION_PARAMS = {
-    "J_best": dict(max_depth=3, learning_rate=0.015, n_estimators=600, subsample=0.7, colsample_bytree=0.25,
-                   min_child_weight=40),
-}
+_STRONG_REGULARIZATION = dict(max_depth=3, learning_rate=0.015, n_estimators=600, subsample=0.7, colsample_bytree=0.25,
+                              min_child_weight=40)
+VERSION_PARAMS = {"J_best": _STRONG_REGULARIZATION, "K_index": _STRONG_REGULARIZATION, "L_rent": _STRONG_REGULARIZATION,
+                  "M_brand": _STRONG_REGULARIZATION, "N_best": _STRONG_REGULARIZATION}
 VAL_AUC = {"A_base": "0.651 / 0.688", "B_prev_all": "0.646 / 0.680", "E_all": "0.644 / 0.682", "F_compact": "0.652 / 0.691",
            "G_hourly": "docs/data/version_comparison.md 참고", "H_hourly_rent": "docs/data/version_comparison.md 참고",
-           "J_best": "docs/data/version_comparison.md 참고"}
+           "J_best": "docs/data/version_comparison.md 참고", "K_index": "docs/data/version_comparison.md 참고",
+           "L_rent": "docs/data/version_comparison.md 참고", "M_brand": "docs/data/version_comparison.md 참고",
+           "N_best": "docs/data/version_comparison.md 참고"}
 KEEP = META + ["관측시점", "생존판정시점", "survived", "신규개업", "인허가_매칭"]
 
 

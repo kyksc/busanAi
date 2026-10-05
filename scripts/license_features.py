@@ -10,6 +10,9 @@
   인허가_1층         미용업 사용시작지상층이 1이면 1 (상가정보 층정보보다 훨씬 잘 채워져 있음)
   인허가_업태        인허가 업태구분명 (커피숍, 일반조리판매, 호프/통닭, 일반미용업 ...). 범주형
   인허가_관리번호      매칭된 인허가 레코드의 관리번호. 식별자라 학습에 쓰지 말 것 (라벨 검증 조인용)
+  인허가_휴업경험      담배소매업(편의점)에 매칭된 점포가 시점 T 이전에 휴업한 적이 있으면 1 (다른 업종은 휴업 컬럼이 없어 결측)
+  인허가_휴업후경과월    그 휴업이 시작된 뒤 T까지의 개월 수
+  인허가_휴업기간일     T 이전에 끝난 휴업의 기간(일)
   (종사자수 컬럼은 음식점에서 거의 비어 있어 쓰지 않는다)
 
 업종별 후보 파일은 SOURCES에서 정한다. 편의점은 식품 인허가 대상이 아니라 담배소매업 지정과
@@ -54,7 +57,7 @@ SOURCES = {
 MATCH_RADIUS_M = 40
 NAME_SIMILARITY = 0.6
 NEW_COLS = ["인허가_매칭", "인허가_영업연수", "인허가_시설면적", "인허가_다중이용업소", "인허가_의자수", "인허가_1층",
-            "인허가_업태", "인허가_관리번호"]
+            "인허가_업태", "인허가_관리번호", "인허가_휴업경험", "인허가_휴업후경과월", "인허가_휴업기간일"]
 
 _tm_to_5179 = Transformer.from_crs("EPSG:5174", "EPSG:5179", always_xy=True)
 
@@ -74,7 +77,12 @@ def load_license(name):
     d["kind"] = d["업태구분명"].fillna("") if "업태구분명" in d else ""
     d["source"] = name
     d["id"] = d["관리번호"]
-    return d[["x", "y", "norm", "open", "close", "area", "multi", "chairs", "floor", "kind", "source", "id"]]
+    # 휴업 이력은 담배소매업 파일에만 있다
+    # 휴업종료일이 2999-09-30처럼 "무기한"을 뜻하는 값이면 pandas 범위를 넘으므로 결측으로 둔다 (아직 안 끝난 휴업)
+    d["susp_start"] = pd.to_datetime(d["휴업시작일자"].where(d["휴업시작일자"].str[:4] < "2100"), errors="coerce") if "휴업시작일자" in d else pd.NaT
+    d["susp_end"] = pd.to_datetime(d["휴업종료일자"].where(d["휴업종료일자"].str[:4] < "2100"), errors="coerce") if "휴업종료일자" in d else pd.NaT
+    return d[["x", "y", "norm", "open", "close", "area", "multi", "chairs", "floor", "kind", "source", "id",
+              "susp_start", "susp_end"]]
 
 
 def fmt(value, positive_only=False):
@@ -127,6 +135,14 @@ def build_pair(base_period, compare_period, licenses):
             row["인허가_1층"] = "" if pd.isna(lic.floor[j]) or lic.floor[j] <= 0 else int(lic.floor[j] == 1)
             row["인허가_업태"] = lic.kind[j]
             row["인허가_관리번호"] = lic.id[j]
+            if lic.source[j] == "기타_담배소매업":
+                # 시점 T 이전에 시작한 휴업만 쓴다. T 이후 시작은 폐업 직전 신호라 누수다.
+                started = pd.notna(lic.susp_start[j]) and lic.susp_start[j] <= t
+                row["인허가_휴업경험"] = int(started)
+                if started:
+                    row["인허가_휴업후경과월"] = f"{(t - lic.susp_start[j]).days / 30.4:.1f}"
+                    if pd.notna(lic.susp_end[j]) and lic.susp_end[j] <= t:
+                        row["인허가_휴업기간일"] = (lic.susp_end[j] - lic.susp_start[j]).days
         print(f"  [T={base_period}] {industry}: 매칭 {matched}/{len(targets)} ({matched / len(targets):.0%})")
 
     with open(out_path, "w", encoding="utf-8-sig", newline="") as f:

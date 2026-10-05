@@ -88,9 +88,17 @@ python landprice_features.py   # 개별공시지가 (효과 없음, 기록용. d
 python mobility_features.py    # 시간대(오전·오후·심야) 유동 + 대략적 매출 조합 (openpyxl 필요)
 python hourly_features.py      # 시간대별 소비매출 + 생활인구(주거·직장·방문) (openpyxl 필요)
 python rent_features.py        # 상권 임대료 (한국부동산원 임대동향, 소규모 상가)
-python make_versions.py        # 피처 구성 6개 버전 parquet -> data/processed/versions/{A_base,B_prev_all,E_all,F_compact,G_hourly,H_hourly_rent}/
+python industry_index_features.py  # 업종 경기 (통계청 서비스업생산지수 DT_1KC2020, data/raw/101_DT_1KC2020_*.csv)
+python fetch_ftc_brand_stats.py    # 공정위 브랜드별 가맹점 현황 2019~2024 (.env FTC_BRAND_LIST_KEY)
+python fetch_ftc_brand_startup.py  # 공정위 브랜드별 창업 금액 2019~2024 (같은 키)
+python fetch_ftc_brand_area.py     # 공정위 브랜드 지역별 점포 수 2019~2024 (같은 키, 연도당 약 190회 호출, 약 10분)
+python fetch_ftc_hq.py             # 공정위 가맹본부 일반 정보 2019~2024 (같은 키, 효과 없음, 기록용)
+python brand_features.py           # 점포의 브랜드 통계 (가맹점수·폐점률·평균매출 등, 전년도 기준)
+python grid_features.py            # 500m 격자 통계(인구·종사자·사업체, 연도별). 효과 없어 어느 버전에도 안 넣음. data/raw/_census_*, _grid_border_* 필요
+python make_versions.py        # 피처 구성 11개 버전 parquet -> data/processed/versions/{A_base,...,M_brand,N_best}/
 python compare_versions.py [--all-years]   # 버전별 모델 학습(xgboost 필요). --all-years는 2020~2024 관측 전체로 학습한 서비스용
 python demo_questions.py [--all-years]     # 발표 데모 질문 6개를 버전별로 답 -> docs/data/demo_questions*.md
+python model_cards.py          # 버전별 피처·주의사항·성능 정리(xgboost 필요) -> docs/data/models/{버전}.md, README.md
 python license_history_features.py  # 인허가 기반 자리 장기 이력·주변 동종 흐름 (효과 없음, 기록용)
 python license_catalog.py      # (선택) data/raw/license 전체 카탈로그 -> docs/data/license_catalog.md
 python export_supabase.py      # Supabase 적재용 CSV -> data/interim/supabase/ (스키마: docs/data/supabase_schema.sql)
