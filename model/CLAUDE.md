@@ -93,7 +93,8 @@
 - SHAP 상위 긍정/부정 요인 각 3개를 뽑는 함수 → `model/predict.py`의 `predict()` (점수 + 요인. `model/score_ref.json`과 함께 사용, 만드는 노트북은 `notebooks/10_save_v3.ipynb`)
   - SHAP은 XGBoost 내장 `pred_contribs`로 계산한다 (백엔드에 shap 라이브러리 불필요)
   - `인허가_영업연수`·`업종`은 제외한다 (서비스 입력에서 영업연수는 항상 0, 업종은 사용자가 고른 값이라 설명이 되지 않음. 2026-10-05 결정)
-- 피처 키 → 사람이 읽는 라벨 매핑표 (예: `station_dist` → "역 접근성 (서면역 280m)"). 형식이 정해지면 C·D와 먼저 공유
+- 피처 키 → 사람이 읽는 문장 → `model/predict.py`의 `FEATURE_TEXT`. `predict()` 결과 요인마다 `text`로 들어간다 (예: `반경 300m 안 카페 65곳 (상위 9%)`). C 초안의 `positive_factors`·`negative_factors`(문장 목록)에 그대로 넣을 수 있다
+  - 입력하지 않았거나 값이 없는 피처(면적 기본값, `역이용객수` 결측)는 요인에서 뺀다
 
 ## 환경
 
