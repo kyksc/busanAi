@@ -50,14 +50,18 @@ NEW_COLS = ["브랜드_매칭", "브랜드_가맹점수", "브랜드_폐점률",
             "본사_업력", "본사_브랜드수", "본사_계열사수", "본사_규모", "본사_법인구분"]
 
 
-def variants(raw):
+def variants(raw, short=False):
+    """브랜드명 변형. short=True이면 2글자 변형만 돌려준다 (2글자는 오매칭 위험이 커서 따로 다룬다)."""
     s = html.unescape(raw or "")
     parts = [re.sub(r"\(.*?\)", "", s)] + re.findall(r"\((.*?)\)", s)
     out = set()
     for p in parts:
         for q in p.split(","):
             n = normalize_name(q)
-            if len(n) >= 3 or n in SHORT_OK:
+            if short:
+                if len(n) == 2 and n not in SHORT_OK:
+                    out.add(n)
+            elif len(n) >= 3 or n in SHORT_OK:
                 out.add(n)
     return out
 
@@ -104,26 +108,46 @@ def load_stats(year):
             d["본사_규모"] = [scale.get(hq["entScaleNm"].get(h)) if h in hq.index else None for h in hq_ids]
             d["본사_코드"] = [1 if hq["indvdlCorpSeCd"].get(h) == "11" else 0 if h in hq.index else None for h in hq_ids]
     # 업종별 {변형 상호: 통계 행}. 같은 상호가 여럿이면 가맹점이 많은 쪽
+    d["indutyMlsfcNm"] = d["indutyMlsfcNm"].fillna("").str.strip()
     table = {industry: {} for industry in INDUSTRY_MAP}
+    short_table = {industry: {} for industry in INDUSTRY_MAP}  # 2글자 브랜드(설빙, 공차 등). 프랜차이즈로 판정된 점포에만 쓴다
     for row in d.sort_values("frcsCnt").itertuples():
         for industry, mids in INDUSTRY_MAP.items():
-            if row.indutyMlsfcNm in mids:
+            # 해마다 업종 분류가 달라지는 치킨 브랜드('기타 외식')는 이름에 닭이 들어가면 치킨으로 본다
+            in_industry = row.indutyMlsfcNm in mids or (industry == "치킨" and row.indutyMlsfcNm == "기타 외식" and re.search("치킨|통닭|닭", row.brandNm or ""))
+            if in_industry:
                 for v in variants(row.brandNm):
                     table[industry][v] = row
+                for v in variants(row.brandNm, short=True):
+                    short_table[industry][v] = row
     index = {}
     for industry, t in table.items():
         by_prefix = defaultdict(list)
         for v in sorted(t, key=len, reverse=True):
             by_prefix[v[:2]].append(v)
-        index[industry] = (t, by_prefix)
+        index[industry] = (t, by_prefix, short_table[industry])
     return index
 
 
-def match(name, industry, index):
-    t, by_prefix = index[industry]
+def match(name, industry, index, is_franchise=False):
+    """점포 상호 -> 브랜드 통계 행.
+    1) 점포명이 브랜드명으로 시작 (최장 일치)  2) 점포명(3글자 이상)이 브랜드명의 앞부분 (이디야 -> 이디야커피)
+    3) 2글자 브랜드(설빙, 공차)는 프랜차이즈로 판정된 점포가 그 이름으로 시작할 때만"""
+    t, by_prefix, short = index[industry]
     for v in by_prefix.get(name[:2], []):
         if name.startswith(v):
             return t[v]
+    if len(name) >= 3:
+        best = None
+        for v in by_prefix.get(name[:2], []):
+            if v.startswith(name) and (best is None or t[v].frcsCnt > t[best].frcsCnt):
+                best = v
+        if best is not None:
+            return t[best]
+    if is_franchise:
+        for v, row in short.items():
+            if name.startswith(v):
+                return row
     return None
 
 
@@ -152,16 +176,23 @@ def stat_values(r):
 
 def build_pair(base_period, compare_period, cache):
     stat_year = max(int(base_period[:4]) - 1, 2019)
-    if stat_year not in cache:
-        cache[stat_year] = load_stats(stat_year)
-    index = cache[stat_year]
+    # 브랜드가 그 해 통계에 없으면(예: 2022년 네네치킨) 전해, 전전해 통계로 보충한다. 미래 통계는 쓰지 않는다.
+    years = [y for y in (stat_year, stat_year - 1, stat_year - 2) if y >= 2019]
+    for y in years:
+        if y not in cache:
+            cache[y] = load_stats(y)
+    indexes = [cache[y] for y in years]
     in_path = INTERIM_DIR / f"sangga_4industries_index_{base_period}_{compare_period}.csv"
     out_path = INTERIM_DIR / f"sangga_4industries_brand_{base_period}_{compare_period}.csv"
     df = pd.read_csv(in_path, dtype=str, encoding="utf-8-sig", keep_default_na=False)
 
     rows, matched, franchise = [], 0, 0
     for name, industry, is_fr in zip(df["상호명"], df["상권업종소분류명"], df["is_franchise"]):
-        r = match(normalize_name(name), industry, index)
+        r = None
+        for index in indexes:
+            r = match(normalize_name(name), industry, index, is_fr == "1")
+            if r is not None:
+                break
         if r is None:
             rows.append({c: None for c in NEW_COLS} | {"브랜드_매칭": 0})
         else:

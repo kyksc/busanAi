@@ -95,7 +95,9 @@ python fetch_ftc_brand_area.py     # 공정위 브랜드 지역별 점포 수 20
 python fetch_ftc_hq.py             # 공정위 가맹본부 일반 정보 2019~2024 (같은 키, 효과 없음, 기록용)
 python brand_features.py           # 점포의 브랜드 통계 (가맹점수·폐점률·평균매출 등, 전년도 기준)
 python grid_features.py            # 500m 격자 통계(인구·종사자·사업체, 연도별). 효과 없어 어느 버전에도 안 넣음. data/raw/_census_*, _grid_border_* 필요
-python make_versions.py        # 피처 구성 11개 버전 parquet -> data/processed/versions/{A_base,...,M_brand,N_best}/
+python store_extra_features.py   # 브랜드 추세·인허가 세부 피처 (효과 없어 어느 버전에도 안 넣음)
+python license_close_labels.py   # 폐업신고일 기준 1·2·3년 라벨(인허가 연결 점포) -> data/processed/license_close_labels.parquet
+python make_versions.py        # 피처 구성 9개 버전 parquet -> data/processed/versions/{A_base,B_prev_all,E_all,F_compact,J_best,K_index,M_brand,N_best,30피처}/ (G, H, L은 효과가 없어 정리, 정의만 make_versions.py ARCHIVED_VERSIONS에 보관)
 python compare_versions.py [--all-years]   # 버전별 모델 학습(xgboost 필요). --all-years는 2020~2024 관측 전체로 학습한 서비스용
 python demo_questions.py [--all-years]     # 발표 데모 질문 6개를 버전별로 답 -> docs/data/demo_questions*.md
 python model_cards.py          # 버전별 피처·주의사항·성능 정리(xgboost 필요) -> docs/data/models/{버전}.md, README.md

@@ -15,7 +15,7 @@ import xgboost as xgb
 from sklearn.metrics import roc_auc_score
 
 from build_dataset import FEATURE_GROUPS, PERCENTILE_BY_YEAR
-from make_versions import DEFAULT_PARAMS, HOUSE, OUT_DIR, VERSIONS, VERSION_PARAMS
+from make_versions import DEFAULT_PARAMS, HOUSE, OUT_DIR, SIZE_VERSIONS, VERSIONS, VERSION_PARAMS
 
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +56,8 @@ GROUP_INFO = {
             "창업비용에는 인테리어·임대 보증금이 빠져 있고 연도 간 값이 크게 바뀌는 브랜드가 있다(CU 2023 22,700 -> 2024 72,700천원). "
             "본사_* 5개(업력·브랜드수·계열사수·규모·법인구분)는 효과가 없어 N_best에서는 제외."),
     "suspension": ("인허가 휴업 이력", "T 이전에 시작한 휴업만 사용.", "담배소매업(편의점) 매칭 점포의 1~2%에만 값이 있고 방향이 일관되지 않는다. 효과 없음."),
+    "grid": ("500m 격자 통계", "SGIS 격자 인구·가구·사업체·종사자 **시점별**(T 연도).",
+             "점포 좌표가 속한 500m 격자 값과 3x3 주변 합. 단독으로는 효과가 없었다 (extra_features.md §18)."),
     "license_kind": ("인허가 업태", "인허가 원본 값.", "커피숍·일반조리판매·호프/통닭 등 범주형. 매칭 점포만."),
 }
 FEATURE_GROUP = {f: g for g, fs in FEATURE_GROUPS.items() for f in fs}
@@ -75,6 +77,17 @@ VERSION_NOTE = {
     "N_best": "M_brand에서 중복(상관 0.97 이상)과 효과 없는 그룹(이동·매출 조합·본사 정보)을 빼고 업종 경기·브랜드만 남긴 정리본. "
               "피처 31개로 M_brand(53개)와 같은 성능.",
 }
+
+
+def note(version):
+    if version == "O_robust":
+        return ("과적합 점검 버전. 검증 연도(val)를 쓰지 않고 학습 연도 안의 시간 순서 폴드로만 피처를 골랐다 (상관 0.90 이상 제거, 후진 제거, 정적 피처 제외). "
+                "val 점수가 선택에 쓰이지 않아 낙관이 없는 값이다.")
+    if version in SIZE_VERSIONS:
+        n = len(VERSIONS[version])
+        return (f"피처 수를 {n}개로 정했을 때의 최고 조합 (`select_by_size.py`). 중복 제거 후 후보 101개에서 후진 제거·전진 선택 중 "
+                f"2개 폴드 평균 AUC가 높은 쪽. 조합 선택에 val이 쓰였으므로 val 성능은 약간 낙관적이다.")
+    return VERSION_NOTE[version]
 
 
 def load(split):
@@ -115,7 +128,7 @@ def main():
     tr = pd.concat([load(s) for s in splits], ignore_index=True)
     va = load("val")
     allf = list(dict.fromkeys(f for fs in VERSIONS.values() for f in fs))
-    for c in ["업종", "구", "인허가_업태"]:
+    for c in ["업종", "구", "인허가_업태", "행정동명"]:
         cats = sorted(set(tr[c].dropna().astype(str)) | set(va[c].dropna().astype(str)))
         for d in (tr, va):
             d[c] = pd.Categorical(d[c].astype(str).where(d[c].notna()), categories=cats)
@@ -135,7 +148,7 @@ def main():
         not_served = [f for f in feats if f not in SERVING_OK]
         high_missing = [(f, missing_rate[f]) for f in feats if missing_rate[f] >= 0.4]
         leak_groups = [g for g in by_group if g in ("land_price", "mobility", "sales_proxy", "hourly_sales", "living_pop", "hourly_combo")]
-        lines = [f"# 모델 버전 `{version}`", "", VERSION_NOTE[version], "",
+        lines = [f"# 모델 버전 `{version}`", "", note(version), "",
                  "## 한눈에", "",
                  "| 항목 | 값 |", "|---|---|",
                  f"| 피처 수 | {len(feats)}개 |",
@@ -196,7 +209,7 @@ def main():
            "| 버전 | 피처 수 | val AUC (전체 점포) | val AUC (매칭 점포) | 카페 | 치킨 | 미용실 | 편의점 | 한 줄 설명 |",
            "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
     for v, n, a, m, per in rows:
-        idx.append(f"| [{v}]({v}.md) | {n} | {a:.3f} | {m:.3f} | {per['카페']:.3f} | {per['치킨']:.3f} | {per['미용실']:.3f} | {per['편의점']:.3f} | {VERSION_NOTE[v][:60]}... |")
+        idx.append(f"| [{v}]({v}.md) | {n} | {a:.3f} | {m:.3f} | {per['카페']:.3f} | {per['치킨']:.3f} | {per['미용실']:.3f} | {per['편의점']:.3f} | {note(v)[:60]}... |")
     idx += ["", "**앙상블 `I_ensemble`**: 위 버전들의 폐업 확률을 단순 평균한다 (`compare_versions.py`가 만든다, 별도 학습 없음). 개별 버전보다 동 순위가 안정적이다.",
             "", "공통 주의: 점수는 숫자보다 등급으로 보여주고, 정적 한 장짜리 피처(공시지가·이동·시간 매출·생활인구)가 있는 버전은 과거 시점 성능이 낙관적이다."]
     (CARD_DIR / "README.md").write_text("\n".join(idx) + "\n", encoding="utf-8")

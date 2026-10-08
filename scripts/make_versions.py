@@ -44,22 +44,49 @@ VERSIONS = {
     "B_prev_all": B,
     "E_all": B + MOB_SALES,
     "F_compact": A + MOB_SALES,
-    "G_hourly": G,
-    "H_hourly_rent": G + FEATURE_GROUPS["rent"],
     "J_best": A + MOB_SALES,  # 자동 선택 결과: 피처 구성은 F와 같고 규제를 강하게 건 설정 (docs/data/feature_selection.md)
     "K_index": A + MOB_SALES + FEATURE_GROUPS["industry_index"],  # J_best + 업종 경기(서비스업생산지수)
-    "L_rent": A + MOB_SALES + FEATURE_GROUPS["industry_index"] + FEATURE_GROUPS["rent"],  # K + 시점별 상권 임대료
     "M_brand": A + MOB_SALES + FEATURE_GROUPS["industry_index"] + FEATURE_GROUPS["brand"],  # K + 공정위 브랜드 통계
     # 중복 제거 + 불필요한 그룹 제거: M_brand에서 이동·매출 조합·본사 정보를 빼고 업종 경기·브랜드(본사 제외)만 남김.
     # val 0.706 (M_brand 53개와 같고 피처 31개). docs/data/feature_selection_fine.md 참고
     "N_best": A + FEATURE_GROUPS["industry_index"] + [f for f in FEATURE_GROUPS["brand"] if not f.startswith("본사_")],
 }
+# 2026-10-08 정리: 효과가 없던 G, H, L은 더 이상 만들지 않는다 (정의만 남겨 둔다. 결과는 docs/data/extra_features.md).
+ARCHIVED_VERSIONS = {
+    "G_hourly": G,
+    "H_hourly_rent": G + FEATURE_GROUPS["rent"],
+    "L_rent": A + MOB_SALES + FEATURE_GROUPS["industry_index"] + FEATURE_GROUPS["rent"],
+}
+# F 이후 남긴 버전은 구와 함께 행정동명(범주형)을 피처로 쓴다. A, B, E, F는 발표 자료와 같도록 구만 쓴다.
+WITH_DONG = ["J_best", "K_index", "M_brand", "N_best"]
+for _v in WITH_DONG:
+    VERSIONS[_v] = VERSIONS[_v] + ["행정동명"]
+# O_robust: 검증 연도(val)를 쓰지 않고 학습 연도 안의 시간 순서 폴드로만 고른 피처 (select_robust.py, docs/data/robust_selection.md)
+_ROBUST = ROOT / "docs" / "data" / "robust_selection.json"
+if _ROBUST.exists():
+    VERSIONS["O_robust"] = json.loads(_ROBUST.read_text(encoding="utf-8"))["selected"]
 DEFAULT_PARAMS = dict(max_depth=3, learning_rate=0.05, n_estimators=300, subsample=0.8, colsample_bytree=0.8)
 # 연도 옮겨 가는 2폴드 평균 AUC 0.6455 (기본 설정의 F는 0.6381). A_base 피처 + 같은 방식 0.6446과 동률
 _STRONG_REGULARIZATION = dict(max_depth=3, learning_rate=0.015, n_estimators=600, subsample=0.7, colsample_bytree=0.25,
                               min_child_weight=40)
-VERSION_PARAMS = {"J_best": _STRONG_REGULARIZATION, "K_index": _STRONG_REGULARIZATION, "L_rent": _STRONG_REGULARIZATION,
-                  "M_brand": _STRONG_REGULARIZATION, "N_best": _STRONG_REGULARIZATION}
+VERSION_PARAMS = {"J_best": _STRONG_REGULARIZATION, "K_index": _STRONG_REGULARIZATION,
+                  "M_brand": _STRONG_REGULARIZATION, "N_best": _STRONG_REGULARIZATION,
+                  "O_robust": {**_STRONG_REGULARIZATION, "colsample_bytree": 0.25}}  # 탐색한 설정은 내부 폴드에서 +0.0006이라 쓰지 않음
+# 피처 수별 버전 (15피처, 20피처, ..., 100피처). select_by_size.py 결과(docs/data/best_by_size.json)에서
+# 크기마다 후진 제거·전진 선택 중 평균 AUC가 높은 조합을 쓴다. 설정은 선택할 때와 같다 (강한 규제, colsample = 10/피처 수, 0.25~1)
+_BY_SIZE = ROOT / "docs" / "data" / "best_by_size.json"
+SIZE_VERSIONS = {}
+if _BY_SIZE.exists():
+    _spec = json.loads(_BY_SIZE.read_text(encoding="utf-8"))
+    _cands = {}
+    for _r in _spec["sizes"] + _spec.get("forward", []):
+        if _r["n"] % 5 == 0 and 15 <= _r["n"] <= 100 and _r["n"] == 30 and (_r["n"] not in _cands or _r["auc"] > _cands[_r["n"]]["auc"]):
+            _cands[_r["n"]] = _r
+    for _n in sorted(_cands):
+        _name = f"{_n}피처"
+        SIZE_VERSIONS[_name] = _cands[_n]
+        VERSIONS[_name] = _cands[_n]["features"] + ["행정동명"]
+        VERSION_PARAMS[_name] = {**_STRONG_REGULARIZATION, "colsample_bytree": float(min(1.0, max(0.25, 10 / _n)))}  # colsample은 행정동명을 더하기 전 피처 수 기준
 VAL_AUC = {"A_base": "0.651 / 0.688", "B_prev_all": "0.646 / 0.680", "E_all": "0.644 / 0.682", "F_compact": "0.652 / 0.691",
            "G_hourly": "docs/data/version_comparison.md 참고", "H_hourly_rent": "docs/data/version_comparison.md 참고",
            "J_best": "docs/data/version_comparison.md 참고", "K_index": "docs/data/version_comparison.md 참고",
@@ -72,7 +99,8 @@ def main():
     for version, feats in VERSIONS.items():
         out_dir = OUT_DIR / version
         out_dir.mkdir(parents=True, exist_ok=True)
-        cols = KEEP + [f for f in feats if f not in KEEP]
+        # 구는 지역 점수 집계에 필요해 피처가 아니어도 넣는다 (피처 수별 버전 일부는 구가 피처에 없다)
+        cols = KEEP + [f for f in feats if f not in KEEP] + ([] if "구" in feats else ["구"])
         for split in SPLIT_NAMES.values():
             df = pd.read_parquet(PROCESSED / f"{split}.parquet")
             df[cols].to_parquet(out_dir / f"{split}.parquet", index=False)
@@ -80,14 +108,19 @@ def main():
             "version": version,
             "features": feats,
             "n_features": len(feats),
-            "categorical": [c for c in CATEGORICAL + EXTRA_CATEGORICAL if c in feats],
+            "categorical": [c for c in CATEGORICAL + EXTRA_CATEGORICAL + ["행정동명"] if c in feats],
             "percentile_by_year": [c for c in PERCENTILE_BY_YEAR if c in feats],
             "xgb_params": {**DEFAULT_PARAMS, **VERSION_PARAMS.get(version, {})},
             "label": "survived (1 = 생존, 0 = 폐업)",
             "train_filter_note": "서비스 기준 평가는 인허가_매칭 == 1 점포만. 이 컬럼은 필터용이라 피처에 넣지 않았다 (E·B·A 모두 제외)",
-            "never_feature": [c for c in KEEP if c not in ("인허가_매칭",)] + ["인허가_매칭"],
-            "val_auc_service_basis_vs_all": VAL_AUC[version],
+            "never_feature": [c for c in KEEP if c not in ("인허가_매칭", "행정동명") or (c == "행정동명" and "행정동명" not in feats)] + ["인허가_매칭"] + ([] if "구" in feats else ["구"]),
+            "val_auc_service_basis_vs_all": VAL_AUC.get(version, "docs/data/best_by_size.md 참고"),
         }
+        if version in SIZE_VERSIONS:
+            r = SIZE_VERSIONS[version]
+            spec["selection"] = {"method": "best_by_size (후진 제거·전진 선택 중 높은 쪽)", "mean_auc_2folds": round(r["auc"], 4),
+                                 "fold_2022": round(r["folds"][0], 4), "fold_val_2023": round(r["folds"][1], 4),
+                                 "matched_auc": round(r["matched_auc"], 4)}
         (out_dir / "features.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"{version}: 피처 {len(feats)}개, 스플릿 {len(SPLIT_NAMES)}개 -> {out_dir}")
 

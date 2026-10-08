@@ -1,7 +1,7 @@
 """
 최종 학습셋을 parquet으로 만든다 (PRD 7.5 data/processed, 12장 5주차).
 
-입력: data/interim/sangga_4industries_grid_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
+입력: data/interim/sangga_4industries_store_{T}_{비교}.csv (모든 피처가 붙은 마지막 중간본)
 출력: data/processed/{train,val,test}.parquet
 
 피처는 PRD 7.3의 15개 + 프랜차이즈 여부 1개. 결측은 채우지 않고 NaN으로 둔다
@@ -77,18 +77,20 @@ EXTRA_FEATURES = [
     "브랜드_면적당매출", "브랜드_창업비용", "브랜드_부산점포수", "브랜드_부산비중", "브랜드_직영비율",
     "본사_업력", "본사_브랜드수", "본사_계열사수", "본사_규모", "본사_법인구분",
     "인허가_휴업경험", "인허가_휴업후경과월", "인허가_휴업기간일",
+    "브랜드_폐점률_변화", "브랜드_폐점률_평균", "브랜드_가맹점증감률", "브랜드_매출증감률",
+    "인허가_종사자수", "인허가_1인운영", "인허가_건물지상층수", "인허가_건물지하층수", "인허가_침대수",
     "격자_종사자", "격자_사업체수", "격자_인구", "격자_가구", "격자_종사자_주변", "격자_인구_주변", "격자_종사자_대_인구",
 ]
 CATEGORICAL = ["업종", "구"]
 
-EXTRA_CATEGORICAL = ["인허가_업태"]
+EXTRA_CATEGORICAL = ["인허가_업태", "인허가_위생업태", "인허가_영업장주변"]
 
 META = ["상가업소번호", "상호명", "지점명", "행정동명", "도로명주소", "경도", "위도", "최근접역명", "라벨보정",
         "인허가_관리번호"]
 
 
 def build_split(base_period, compare_period):
-    in_path = INTERIM_DIR / f"sangga_4industries_grid_{base_period}_{compare_period}.csv"
+    in_path = INTERIM_DIR / f"sangga_4industries_store_{base_period}_{compare_period}.csv"
     df = pd.read_csv(in_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
 
     out = df[META].copy()
@@ -148,6 +150,8 @@ FEATURE_GROUPS = {
               "브랜드_면적당매출", "브랜드_창업비용", "브랜드_부산점포수", "브랜드_부산비중", "브랜드_직영비율",
               "본사_업력", "본사_브랜드수", "본사_계열사수", "본사_규모", "본사_법인구분"],
     "grid": ["격자_종사자", "격자_사업체수", "격자_인구", "격자_가구", "격자_종사자_주변", "격자_인구_주변", "격자_종사자_대_인구"],
+    "brand_trend": ["브랜드_폐점률_변화", "브랜드_폐점률_평균", "브랜드_가맹점증감률", "브랜드_매출증감률"],
+    "license_detail": ["인허가_위생업태", "인허가_종사자수", "인허가_1인운영", "인허가_영업장주변", "인허가_건물지상층수", "인허가_건물지하층수", "인허가_침대수"],
     "license_kind": ["인허가_업태"],
 }
 # 2023-12 원본 누락(약 5%)의 영향을 받는 피처. 연도 안 백분위로 바꿔 쓸 것 (leakage_checklist.md §3)

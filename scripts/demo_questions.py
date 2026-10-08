@@ -26,7 +26,7 @@ import xgboost as xgb
 from build_labels import load_rows
 from compare_versions import (ALL_YEARS, ENSEMBLE, MIN_SITES, MODEL_DIRNAME, OUT_DIR, OUT_SUFFIX, SEEDS, prepare,
                               predict)
-from make_versions import VERSIONS
+from make_versions import SIZE_VERSIONS, VERSIONS
 
 warnings.filterwarnings("ignore")
 ROOT = OUT_DIR.parent.parent.parent
@@ -69,8 +69,9 @@ def build_site(version, legal):
     models = load_models(version)
     site = test.copy()
     site["인허가_영업연수"] = 0.0
-    med = train.groupby("업종", observed=True)["인허가_시설면적"].median()
-    site["인허가_시설면적"] = site["업종"].astype(str).map(med.to_dict())
+    if "인허가_시설면적" in train:  # 피처 수별 버전 일부는 중복 제거로 면적이 빠져 있다
+        med = train.groupby("업종", observed=True)["인허가_시설면적"].median()
+        site["인허가_시설면적"] = site["업종"].astype(str).map(med.to_dict())
     site["survival"] = 1 - predict(models, site, feats)
     site["legal"] = site["상가업소번호"].map(legal)
     site["industry"] = site["업종"].astype(str)
@@ -120,7 +121,7 @@ def main():
         print(f"{version}: 점포 자리 {len(site):,}개")
 
     # 앙상블: 버전별 폐업 확률의 평균 (점포 자리 행 순서가 같다). 이유(SHAP)는 멤버 기여도의 평균.
-    members = list(VERSIONS)
+    members = [v for v in VERSIONS if v not in SIZE_VERSIONS]  # 앙상블은 기존 11개 버전만
     ens_site = runs[members[0]]["site"].copy()
     ens_site["survival"] = np.mean([runs[v]["site"]["survival"].values for v in members], axis=0)
     # 값 표시용 컬럼은 모든 버전의 피처를 모아서 채운다 (버전마다 쓰는 피처가 다르다)
