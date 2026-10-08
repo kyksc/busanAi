@@ -42,6 +42,10 @@ data/processed/*
 model/*
 !model/.gitkeep
 !model/features.json
+!model/score_ref.json
+!model/area_scores.json
+!model/dongs.json
+!model/*.py
 !model/CLAUDE.md
 
 # ─────────────────────────────────────────────
