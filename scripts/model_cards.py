@@ -80,6 +80,8 @@ VERSION_NOTE = {
 
 
 def note(version):
+    if version == "N_allfeat":
+        return ("비교용 전체 피처 버전. 만들어 둔 후보 피처를 전부 넣었다 (정적 피처, 지역 단위 피처, 효과 없던 피처 포함). 피처가 많을수록 과적합 차이가 커지는지 확인하는 용도이고 서비스에는 쓰지 않는다.")
     if version == "K_robust":
         return ("과적합 점검 버전. 검증 연도(val)를 쓰지 않고 학습 연도 안의 시간 순서 폴드로만 피처를 골랐다 (상관 0.90 이상 제거, 후진 제거, 정적 피처 제외). "
                 "val 점수가 선택에 쓰이지 않아 낙관이 없는 값이다.")
@@ -128,7 +130,7 @@ def main():
     tr = pd.concat([load(s) for s in splits], ignore_index=True)
     va = load("val")
     allf = list(dict.fromkeys(f for fs in VERSIONS.values() for f in fs))
-    for c in ["업종", "구", "인허가_업태", "행정동명"]:
+    for c in ["업종", "구", "인허가_업태", "행정동명", "인허가_위생업태", "인허가_영업장주변"]:
         cats = sorted(set(tr[c].dropna().astype(str)) | set(va[c].dropna().astype(str)))
         for d in (tr, va):
             d[c] = pd.Categorical(d[c].astype(str).where(d[c].notna()), categories=cats)

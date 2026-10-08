@@ -26,7 +26,7 @@ import xgboost as xgb
 from build_labels import load_rows
 from compare_versions import (ALL_YEARS, ENSEMBLE, MIN_SITES, MODEL_DIRNAME, OUT_DIR, OUT_SUFFIX, SEEDS, prepare,
                               predict)
-from make_versions import SIZE_VERSIONS, VERSIONS
+from make_versions import NOT_IN_ENSEMBLE, SIZE_VERSIONS, VERSIONS
 
 warnings.filterwarnings("ignore")
 ROOT = OUT_DIR.parent.parent.parent
@@ -121,7 +121,7 @@ def main():
         print(f"{version}: 점포 자리 {len(site):,}개")
 
     # 앙상블: 버전별 폐업 확률의 평균 (점포 자리 행 순서가 같다). 이유(SHAP)는 멤버 기여도의 평균.
-    members = [v for v in VERSIONS if v not in SIZE_VERSIONS]  # 앙상블은 기존 11개 버전만
+    members = [v for v in VERSIONS if v not in SIZE_VERSIONS and v not in NOT_IN_ENSEMBLE]  # 앙상블은 기존 11개 버전만
     ens_site = runs[members[0]]["site"].copy()
     ens_site["survival"] = np.mean([runs[v]["site"]["survival"].values for v in members], axis=0)
     # 값 표시용 컬럼은 모든 버전의 피처를 모아서 채운다 (버전마다 쓰는 피처가 다르다)

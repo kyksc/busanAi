@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from build_dataset import (CATEGORICAL, EXTRA_CATEGORICAL, FEATURE_GROUPS, META, PERCENTILE_BY_YEAR,
+from build_dataset import (CATEGORICAL, EXTRA_CATEGORICAL, EXTRA_FEATURES, FEATURE_GROUPS, FEATURES, META, PERCENTILE_BY_YEAR,
                            SPLIT_NAMES)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,13 +65,17 @@ for _v in WITH_DONG:
 _ROBUST = ROOT / "docs" / "data" / "robust_selection.json"
 if _ROBUST.exists():
     VERSIONS["K_robust"] = json.loads(_ROBUST.read_text(encoding="utf-8"))["selected"]
+# N_allfeat: 만들어 둔 후보 피처를 전부 넣은 비교용 버전 (정적 피처, 효과 없던 피처 포함). 앙상블 평균에는 넣지 않는다.
+VERSIONS["N_allfeat"] = [c for c in dict.fromkeys(list(FEATURES.values()) + EXTRA_FEATURES + EXTRA_CATEGORICAL + ["행정동명"]) if c != "인허가_매칭"]  # 인허가_매칭은 필터용이라 피처에서 뺀다
+NOT_IN_ENSEMBLE = {"N_allfeat"}
 DEFAULT_PARAMS = dict(max_depth=3, learning_rate=0.05, n_estimators=300, subsample=0.8, colsample_bytree=0.8)
 # 연도 옮겨 가는 2폴드 평균 AUC 0.6455 (기본 설정의 F는 0.6381). A_base 피처 + 같은 방식 0.6446과 동률
 _STRONG_REGULARIZATION = dict(max_depth=3, learning_rate=0.015, n_estimators=600, subsample=0.7, colsample_bytree=0.25,
                               min_child_weight=40)
 VERSION_PARAMS = {"G_best": _STRONG_REGULARIZATION, "H_index": _STRONG_REGULARIZATION,
                   "I_brand": _STRONG_REGULARIZATION, "J_best": _STRONG_REGULARIZATION,
-                  "K_robust": {**_STRONG_REGULARIZATION, "colsample_bytree": 0.25}}  # 탐색한 설정은 내부 폴드에서 +0.0006이라 쓰지 않음
+                  "K_robust": {**_STRONG_REGULARIZATION, "colsample_bytree": 0.25},
+                  "N_allfeat": {**_STRONG_REGULARIZATION, "colsample_bytree": 0.25}}  # 탐색한 설정은 내부 폴드에서 +0.0006이라 쓰지 않음
 # 피처 수별 버전 (15피처, 20피처, ..., 100피처). select_by_size.py 결과(docs/data/best_by_size.json)에서
 # 크기마다 후진 제거·전진 선택 중 평균 AUC가 높은 조합을 쓴다. 설정은 선택할 때와 같다 (강한 규제, colsample = 10/피처 수, 0.25~1)
 _BY_SIZE = ROOT / "docs" / "data" / "best_by_size.json"

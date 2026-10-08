@@ -22,7 +22,7 @@ from scipy.stats import spearmanr
 from sklearn.metrics import roc_auc_score
 
 from build_labels import load_rows
-from make_versions import DEFAULT_PARAMS, SIZE_VERSIONS, VERSIONS, VERSION_PARAMS, OUT_DIR
+from make_versions import DEFAULT_PARAMS, NOT_IN_ENSEMBLE, SIZE_VERSIONS, VERSIONS, VERSION_PARAMS, OUT_DIR
 import json
 
 warnings.filterwarnings("ignore")
@@ -116,7 +116,7 @@ def main():
         print(f"{version}: 피처 {len(feats)}개, 학습 {len(train):,}행, val(매칭) AUC {auc:.3f}")
 
     # 앙상블: 버전별 폐업 확률의 평균. 점포 자리 행 순서가 버전마다 같으므로 그대로 평균한다.
-    members = [v for v in results if v not in SIZE_VERSIONS]  # 앙상블은 기존 11개 버전만 (피처 수별 버전 제외)
+    members = [v for v in results if v not in SIZE_VERSIONS and v not in NOT_IN_ENSEMBLE]  # 앙상블은 기존 11개 버전만 (피처 수별 버전 제외)
     ens_site = results[members[0]]["site"].copy()
     ens_site["p_close"] = np.mean([results[v]["site"]["p_close"].values for v in members], axis=0)
     ens_site["survival"] = 1 - ens_site["p_close"]
