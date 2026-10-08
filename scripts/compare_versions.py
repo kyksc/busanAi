@@ -91,7 +91,7 @@ def load_saved(version):
     return out
 
 
-ENSEMBLE = "I_ensemble"
+ENSEMBLE = "M_ensemble"
 
 
 def main():

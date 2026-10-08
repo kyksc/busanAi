@@ -38,9 +38,14 @@ PRD 8.1 연도 기준 분할에 맞춰 생성한다:
 묶음은 대표 1건만 남기고(라벨이 가장 좋은 것 -> 기준시점 이전부터 있던 것 순), 묶음 중 하나라도
 생존이면 생존이다. 대표에 `라벨보정`이 없던 경우 "중복등록"으로 표시한다.
 
+5차 보정 (지연 재등록): 비교시점에는 사라졌고 2차 보정으로도 안 이어졌는데, 그다음 스냅샷(비교시점+1)에서 같은 자리·같은 상호가
+새 번호로 다시 나타나는 경우가 있다 (2023->2024 쌍 167개, 2024->2025 쌍 322개). 기준·비교 시점 어디에도 없던 번호만 후보로 하고
+2차 보정과 같은 규칙(반경 50m, 상호 유사도 0.8 이상 또는 접두어+같은 도로명주소·대분류)으로 이어서 생존으로 되돌린다. 라벨보정은 "지연재등록".
+(2024->2025 쌍은 2026-06 스냅샷이 마지막이라 더 늦은 재등록은 잡지 못한다.)
+
 입력: data/raw/상가(상권)정보_부산_{기준시점}.csv, {비교시점+1}.csv
 출력: data/processed/sangga_labeled_{기준시점}_{비교시점}.csv
-      survived, 라벨보정(비어 있음 | ID재등록 | 발행공백 | 중복등록), 매칭상가업소번호, 매칭거리m,
+      survived, 라벨보정(비어 있음 | ID재등록 | 발행공백 | 지연재등록 | 중복등록), 매칭상가업소번호, 매칭거리m,
       중복등록수(묶음 크기, 중복 없으면 1)
 """
 import csv
@@ -223,11 +228,16 @@ def build_pair(base_period, compare_period):
     reregistered = find_reregistered(closed_rows, new_rows)
 
     after_period = AFTER_COMPARE[compare_period]
-    after_ids = load_ids(after_period)
+    after_rows = load_rows(after_period)
+    after_ids = {r["상가업소번호"] for r in after_rows}
     gap_filled = {
         r["상가업소번호"] for r in closed_rows
         if r["상가업소번호"] not in reregistered and r["상가업소번호"] in after_ids
     }
+    # 5차 보정: 그다음 스냅샷에서 새 번호로 다시 나타난 점포 (기준·비교 시점 어디에도 없던 번호만 후보)
+    remaining = [r for r in closed_rows if r["상가업소번호"] not in reregistered and r["상가업소번호"] not in gap_filled]
+    new_after = [r for r in after_rows if r["상가업소번호"] not in base_ids and r["상가업소번호"] not in compare_ids]
+    late_reregistered = find_reregistered(remaining, new_after)
 
     out_rows = []
     for row in base_rows:
@@ -241,6 +251,10 @@ def build_pair(base_period, compare_period):
                            매칭상가업소번호=match["상가업소번호"], 매칭거리m=f"{dist:.0f}")
         elif sid in gap_filled:
             out_row.update(survived=1, 라벨보정="발행공백", 매칭상가업소번호=sid, 매칭거리m="0")
+        elif sid in late_reregistered:
+            match, dist = late_reregistered[sid]
+            out_row.update(survived=1, 라벨보정="지연재등록",
+                           매칭상가업소번호=match["상가업소번호"], 매칭거리m=f"{dist:.0f}")
         else:
             out_row.update(survived=0, 라벨보정="", 매칭상가업소번호="", 매칭거리m="")
         out_row["중복등록수"] = 1
@@ -282,7 +296,8 @@ def build_pair(base_period, compare_period):
     print(f"[{base_period} -> {compare_period}] 총 {total}건 라벨링 완료 -> {out_path}")
     print(f"  번호 소멸 {len(closed_rows)}건 중 ID재등록으로 생존 보정 {len(reregistered)}건 "
           f"({len(reregistered)/len(closed_rows):.1%}), {after_period} 재등장(발행공백)으로 생존 보정 "
-          f"{len(gap_filled)}건 ({len(gap_filled)/len(closed_rows):.1%})")
+          f"{len(gap_filled)}건 ({len(gap_filled)/len(closed_rows):.1%}), 지연 재등록으로 생존 보정 {len(late_reregistered)}건 "
+          f"({len(late_reregistered)/len(closed_rows):.1%})")
     print(f"  중복 등록 {len(dropped)}건 제거 (원본 {len(base_rows)}건), 그중 짝이 살아 있어 가짜 폐업이던 것 {revived}건")
     print(f"  최종 생존 {total - closed}건 ({(total - closed)/total:.1%}) / 폐업 {closed}건 ({closed/total:.1%})")
     rates = sorted(

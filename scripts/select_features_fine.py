@@ -10,7 +10,7 @@
    평가는 검증 점포 전체 (PRD 지표). 가장 높은 평균 AUC에서 0.0005 이내인 가장 적은 피처 수를 고른다.
    테스트셋은 쓰지 않는다. val이 선택에 쓰였으므로 최종 val AUC는 약간 낙관적이다.
    한계: 정적 피처(공시지가, 이동, 시간 매출·생활인구)는 2022 이전 시점에 미래 정보가 섞여 있어 유리하게 나올 수 있다.
-출력: docs/data/feature_selection_fine.md, docs/data/feature_selection_fine.json (make_versions.py의 N_best가 읽는다)
+출력: docs/data/feature_selection_fine.md, docs/data/feature_selection_fine.json (make_versions.py의 J_best가 읽는다)
 """
 import json
 import sys
@@ -101,7 +101,7 @@ def remove_duplicates():
 
 def fit_eval(feats, with_importance=False):
     aucs, matched_aucs, imp = [], [], pd.Series(0.0, index=feats)
-    params = {**DEFAULT_PARAMS, **VERSION_PARAMS["M_brand"]}
+    params = {**DEFAULT_PARAMS, **VERSION_PARAMS["I_brand"]}
     params["colsample_bytree"] = float(min(1.0, max(0.25, 10 / len(feats))))
     for train_splits, ev in FOLDS:
         tr = pd.concat([DATA[s] for s in train_splits], ignore_index=True)

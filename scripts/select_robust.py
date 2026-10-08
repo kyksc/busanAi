@@ -1,5 +1,5 @@
 """
-과적합을 줄이는 피처 선택과 규제 설정 (O_robust 버전). xgboost 필요.
+과적합을 줄이는 피처 선택과 규제 설정 (K_robust 버전). xgboost 필요.
 
 교수님 지침 4가지를 따른다: (1) 피처 중요도 확인 (2) 상관 높은 피처 제거 (3) 규제 강화 (L1, L2, 깊이, 최소 샘플)
 (4) 단계적 선택 (후진 제거).
@@ -10,7 +10,7 @@
 모두 인허가 연결 점포로 학습·평가한다. 이동·매출·생활인구·공시지가처럼 전 시점에 같은 값을 쓰는 정적 피처는 후보에서 뺀다 (미래 정보 혼입).
 테스트(2024 -> 2025)는 쓰지 않는다.
 
-출력: docs/data/robust_selection.md, docs/data/robust_selection.json (make_versions.py의 O_robust가 읽는다)
+출력: docs/data/robust_selection.md, docs/data/robust_selection.json (make_versions.py의 K_robust가 읽는다)
 """
 import json
 import time
@@ -152,9 +152,9 @@ def main():
     print(f"설정 탐색 {len(trials)}개 -> 내부 폴드 최고 {top[0][0]:.4f} (기존 설정 {inner_eval(feats, BASE_PARAMS, seeds=(0, 1, 2))[0]:.4f}) {best_params}", flush=True)
 
     # val은 마지막에 한 번만
-    N_BEST = [c for c in __import__("make_versions").VERSIONS["N_best"] if c in DATA["val"]]
+    N_BEST = [c for c in __import__("make_versions").VERSIONS["J_best"] if c in DATA["val"]]
     res = {}
-    for name, f, p in [("O_robust", feats, best_params), ("O_robust 피처 + 기존 설정", feats, BASE_PARAMS), ("N_best", N_BEST, {**BASE_PARAMS, "colsample_bytree": 0.25})]:
+    for name, f, p in [("K_robust", feats, best_params), ("K_robust 피처 + 기존 설정", feats, BASE_PARAMS), ("J_best", N_BEST, {**BASE_PARAMS, "colsample_bytree": 0.25})]:
         a, train_a, ntr, nte = val_eval(f, p)
         res[name] = dict(val_auc=a, train_auc=train_a, gap=train_a - a, n_features=len(f), n_train=ntr, n_val=nte)
         print(f"{name}: 피처 {len(f)}개, 학습 AUC {train_a:.3f}, val AUC {a:.3f}, 차이 {train_a - a:.3f}", flush=True)

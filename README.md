@@ -74,7 +74,7 @@ scripts/          데이터 파이프라인 스크립트
 ```
 pip install -r requirements.txt
 cd scripts
-python build_labels.py         # 생존/폐업 라벨 (5개 스플릿)
+python build_labels.py         # 생존/폐업 라벨 (5개 스플릿, 5차 보정: ID재등록·발행공백·중복등록·지연재등록)
 python filter_industries.py    # 4업종 필터
 python spatial_features.py     # 반경 300m 경쟁 피처
 python franchise_features.py   # 프랜차이즈 여부 + 수작업 검수 샘플
@@ -97,7 +97,7 @@ python brand_features.py           # 점포의 브랜드 통계 (가맹점수·�
 python grid_features.py            # 500m 격자 통계(인구·종사자·사업체, 연도별). 효과 없어 어느 버전에도 안 넣음. data/raw/_census_*, _grid_border_* 필요
 python store_extra_features.py   # 브랜드 추세·인허가 세부 피처 (효과 없어 어느 버전에도 안 넣음)
 python license_close_labels.py   # 폐업신고일 기준 1·2·3년 라벨(인허가 연결 점포) -> data/processed/license_close_labels.parquet
-python make_versions.py        # 피처 구성 9개 버전 parquet -> data/processed/versions/{A_base,B_prev_all,E_all,F_compact,J_best,K_index,M_brand,N_best,30피처}/ (G, H, L은 효과가 없어 정리, 정의만 make_versions.py ARCHIVED_VERSIONS에 보관)
+python make_versions.py        # 피처 구성 10개 버전 parquet -> data/processed/versions/{A_base,B_prev_all,E_all,F_compact,G_best,H_index,I_brand,J_best,K_robust,L_30feat,M_ensemble}/ (G, H, L은 효과가 없어 정리, 정의만 make_versions.py ARCHIVED_VERSIONS에 보관)
 python compare_versions.py [--all-years]   # 버전별 모델 학습(xgboost 필요). --all-years는 2020~2024 관측 전체로 학습한 서비스용
 python demo_questions.py [--all-years]     # 발표 데모 질문 6개를 버전별로 답 -> docs/data/demo_questions*.md
 python model_cards.py          # 버전별 피처·주의사항·성능 정리(xgboost 필요) -> docs/data/models/{버전}.md, README.md
