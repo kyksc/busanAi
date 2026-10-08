@@ -44,7 +44,7 @@ def industry_table():
         rows = d[d["업종별"] == name].drop_duplicates(["항목"])  # 같은 이름이 여러 번 나오는 업종이 있다
         const = rows[rows["항목"] == "불변지수"].iloc[0]
         sa = rows[rows["항목"] == "계절조정지수"].iloc[0]
-        for t_year in range(2020, 2025):
+        for t_year in range(2020, 2026):  # 2025는 서비스(serving_features.py)의 기준 시점
             end = pd.Period(f"{t_year}-12", freq="M")
             cur = [m for m in months if end - 11 <= m <= end]
             prev = [m for m in months if end - 23 <= m <= end - 12]
