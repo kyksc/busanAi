@@ -24,9 +24,9 @@ import pandas as pd
 import xgboost as xgb
 
 from build_labels import load_rows
-from compare_versions import (ALL_YEARS, ENSEMBLE, MIN_SITES, MODEL_DIRNAME, OUT_DIR, OUT_SUFFIX, SEEDS, prepare,
+from compare_versions import (ALL_YEARS, MIN_SITES, MODEL_DIRNAME, OUT_DIR, OUT_SUFFIX, SEEDS, prepare,
                               predict)
-from make_versions import NOT_IN_ENSEMBLE, SIZE_VERSIONS, VERSIONS
+from make_versions import VERSIONS
 
 warnings.filterwarnings("ignore")
 ROOT = OUT_DIR.parent.parent.parent
@@ -120,20 +120,6 @@ def main():
         runs[version] = {"feats": feats, "models": models, "site": site, "table": area_scores(site)}
         print(f"{version}: 점포 자리 {len(site):,}개")
 
-    # 앙상블: 버전별 폐업 확률의 평균 (점포 자리 행 순서가 같다). 이유(SHAP)는 멤버 기여도의 평균.
-    members = [v for v in VERSIONS if v not in SIZE_VERSIONS and v not in NOT_IN_ENSEMBLE]  # 앙상블은 기존 11개 버전만
-    ens_site = runs[members[0]]["site"].copy()
-    ens_site["survival"] = np.mean([runs[v]["site"]["survival"].values for v in members], axis=0)
-    # 값 표시용 컬럼은 모든 버전의 피처를 모아서 채운다 (버전마다 쓰는 피처가 다르다)
-    all_feats = []
-    for m in members:
-        for col in runs[m]["feats"]:
-            if col not in ens_site.columns:
-                ens_site[col] = runs[m]["site"][col]
-            if col not in all_feats:
-                all_feats.append(col)
-    runs[ENSEMBLE] = {"feats": all_feats, "models": None, "site": ens_site,
-                      "table": area_scores(ens_site), "members": members}
     versions = list(runs)
     model_text = ("전체 연도 학습(2020~2024 관측, 라벨 2025까지, 서비스용)" if ALL_YEARS else "2020~2022 학습")
     L = [f"# 발표 데모 질문 6개 x 버전 {len(VERSIONS)}개" + (" - 전체 연도 학습" if ALL_YEARS else ""), "",
@@ -200,11 +186,7 @@ def main():
         mask = (s.legal == "전포동") & (s.industry == "카페")
         sc, n = score_of(s, r["table"], "카페", s.legal == "전포동")
         area = s[mask]
-        if v == ENSEMBLE:
-            parts = [contributions(runs[m]["models"], runs[m]["feats"], runs[m]["site"].loc[area.index]).mean() for m in r["members"]]
-            contrib = pd.concat(parts, axis=1).mean(axis=1)  # 그 피처를 쓰는 버전들의 평균 기여도
-        else:
-            contrib = contributions(r["models"], r["feats"], area).mean()
+        contrib = contributions(r["models"], r["feats"], area).mean()
         bad = contrib.sort_values(ascending=False).head(3)
         good = contrib.sort_values().head(3)
         L += [f"### {v}", f"점수 **{sc:.0f}점** (점포 자리 {n}곳, 생존 확률 중앙값 {area.survival.median() * 100:.1f}%)", "",

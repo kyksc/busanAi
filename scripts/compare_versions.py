@@ -22,7 +22,7 @@ from scipy.stats import spearmanr
 from sklearn.metrics import roc_auc_score
 
 from build_labels import load_rows
-from make_versions import DEFAULT_PARAMS, NOT_IN_ENSEMBLE, SIZE_VERSIONS, VERSIONS, VERSION_PARAMS, OUT_DIR
+from make_versions import DEFAULT_PARAMS, SIZE_VERSIONS, VERSIONS, VERSION_PARAMS, OUT_DIR
 import json
 
 warnings.filterwarnings("ignore")
@@ -91,7 +91,6 @@ def load_saved(version):
     return out
 
 
-ENSEMBLE = "M_ensemble"
 
 
 def main():
@@ -115,20 +114,6 @@ def main():
         results[version] = {"auc": auc, "site": site, "val_pred": val_pred, "val_y": 1 - val["survived"].values}
         print(f"{version}: 피처 {len(feats)}개, 학습 {len(train):,}행, val(매칭) AUC {auc:.3f}")
 
-    # 앙상블: 버전별 폐업 확률의 평균. 점포 자리 행 순서가 버전마다 같으므로 그대로 평균한다.
-    members = [v for v in results if v not in SIZE_VERSIONS and v not in NOT_IN_ENSEMBLE]  # 앙상블은 기존 11개 버전만 (피처 수별 버전 제외)
-    ens_site = results[members[0]]["site"].copy()
-    ens_site["p_close"] = np.mean([results[v]["site"]["p_close"].values for v in members], axis=0)
-    ens_site["survival"] = 1 - ens_site["p_close"]
-    ens_auc = roc_auc_score(results[members[0]]["val_y"], np.mean([results[v]["val_pred"] for v in members], axis=0))
-    results[ENSEMBLE] = {"auc": ens_auc, "site": ens_site}
-    print(f"{ENSEMBLE}: {len(members)}개 버전 평균, val(매칭) AUC {ens_auc:.3f}")
-    ens_dir = OUT_DIR / ENSEMBLE
-    ens_dir.mkdir(exist_ok=True)
-    (ens_dir / f"ensemble{OUT_SUFFIX}.json").write_text(json.dumps(
-        {"method": "버전별 폐업 확률(시드 3개 평균)의 단순 평균", "members": members, "models_dir": MODEL_DIRNAME,
-         "val_auc_service_basis": round(ens_auc, 4)}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
     # 모든 (행정동, 업종) 지역의 점수
     score_tables = {}
     for version, r in results.items():
@@ -150,7 +135,7 @@ def main():
              "## 1. 모델 성능 (val 2023 -> 2024, 인허가 매칭 점포" + (", 학습에 포함된 데이터라 부풀려짐)" if ALL_YEARS else ")"), "",
              "| 버전 | 피처 수 | AUC |", "|---|---:|---:|"]
     for v, r in results.items():
-        n_feat = len(VERSIONS[v]) if v in VERSIONS else f"{len(VERSIONS)}개 모델 평균"
+        n_feat = len(VERSIONS[v])
         lines.append(f"| {v} | {n_feat} | {r['auc']:.3f} |")
 
     lines += ["", "## 2. 질문별 답 (점수 0~100 / 생존 확률 %)", "",
