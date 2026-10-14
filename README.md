@@ -117,8 +117,8 @@ python fetch_ftc_brands.py     # (선택) 공정위 브랜드 목록. .env에 FT
 `percentile_by_year`·`train_filter`를 읽어 쓴다.
 
 데이터 점검 문서: `docs/data/population_report.md`(전체 vs 신규 개업 모집단),
-`docs/data/leakage_checklist.md`(누수 체크리스트), `docs/data/franchise_review.md`(프랜차이즈 채점 결과),
-`docs/data/extra_features.md`(추가 피처 후보), `docs/data/license_catalog.md`(인허가 파일 목록).
+`docs/data/HISTORY.md`(실험·검증·누수 점검 이력 통합본), `docs/data/franchise_review.md`(프랜차이즈 채점 결과),
+`docs/data/license_catalog.md`(인허가 파일 목록).
 
 ---
 

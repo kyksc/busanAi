@@ -4,7 +4,7 @@
 입력: data/processed/{train_2020,train_2021,train,val,test}.parquet (build_dataset.py 결과)
 출력: data/processed/versions/{버전}/{스플릿}.parquet + features.json (git 미추적, 드라이브로 공유)
 
-버전 (2026-10-03 val AUC는 docs/data/extra_features.md §12, 서비스 기준 / 전체):
+버전 (2026-10-03 val AUC는 docs/data/HISTORY.md §6, 서비스 기준 / 전체):
   A_base       핵심 + 인허가 영업연수·면적                          0.651 / 0.688
   B_prev_all   A + 1인가구비율·세대당인구 + 이전에 추가한 그룹 전부      0.646 / 0.680
   E_all        B + 이동(8) + 매출 조합(9)                          0.644 / 0.682
@@ -14,7 +14,7 @@
 
 각 parquet에는 메타 컬럼, 라벨(survived), 필터용 컬럼(인허가_매칭, 신규개업)과 그 버전의 피처 컬럼만 들어 있다.
 값은 원본 그대로다 (결측은 NaN). features.json의 percentile_by_year에 있는 컬럼은 학습 전에 스플릿(연도)
-안에서 백분위로 바꿔 쓴다 (2023-12 원본 누락 때문, leakage_checklist.md §3).
+안에서 백분위로 바꿔 쓴다 (2023-12 원본 누락 때문, HISTORY.md §1).
 """
 import json
 from pathlib import Path
