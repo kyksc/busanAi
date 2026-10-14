@@ -2,12 +2,12 @@
 Supabase 적재용 CSV를 만든다 (Text-to-SQL F4, PRD 5장). 스키마는 docs/data/supabase_schema.sql.
 이 스크립트는 DB에 접속하지 않고 CSV만 만든다.
 
-출력: data/interim/supabase/{stores, population_dong, stations, station_ridership, closure_stats}.csv
+출력: data/interim/supabase/{stores, dong_population, subway_stations, station_traffic, closure_stats}.csv
 
   stores            점포. 4업종은 2019-12~2025-12 연말 스냅샷 전체, 전 업종은 최신(202512)만.
                     같은 가게의 중복 등록(build_labels 4차 보정)은 한 건으로 합쳤다. 용량(무료 500MB) 때문에 전 업종 이력은 뺐다.
-  population_dong   행정동 인구 (2020~2024년 12월). 2020·2021은 세대수가 없어 가구 컬럼이 비어 있다.
-  stations          도시철도 역 (부산·인접). station_ridership: 연간 승하차(환승역은 호선 합산).
+  dong_population   행정동 인구 (2020~2024년 12월). 2020·2021은 세대수가 없어 가구 컬럼이 비어 있다.
+  subway_stations          도시철도 역 (부산·인접). station_traffic: 연간 승하차(환승역은 호선 합산).
   closure_stats     관측 연도 x 업종 x 구 x 행정동의 점포 수와 1년 내 폐업 수 (학습셋 라벨 기준).
 """
 from pathlib import Path
@@ -79,7 +79,7 @@ def population():
                 "households": hh["households"] if hh else None,
                 "single_household_ratio": round(hh["single"] / hh["households"], 4) if hh and hh["households"] else None,
             })
-    write(pd.DataFrame(out), "population_dong")
+    write(pd.DataFrame(out), "dong_population")
 
 
 def stations_and_ridership():
@@ -88,12 +88,12 @@ def stations_and_ridership():
     d = d[d.lat.between(*acc.LAT_RANGE) & d.lon.between(*acc.LON_RANGE)]
     st = pd.DataFrame({"name": d["역사명"].map(acc.normalize_station), "line": d["노선명"],
                        "operator": d["운영기관명"], "lat": d.lat, "lon": d.lon}).drop_duplicates()
-    write(st, "stations")
+    write(st, "subway_stations")
     rows = []
     for period in ["202012", "202112", "202212", "202312", "202412"]:
         for name, riders in acc.load_ridership(period).items():
             rows.append({"year": int(period[:4]), "station": name, "riders": riders})
-    write(pd.DataFrame(rows), "station_ridership")
+    write(pd.DataFrame(rows), "station_traffic")
 
 
 def closure_stats():

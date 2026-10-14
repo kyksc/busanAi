@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "data" / "raw"
 ENDPOINT = "https://apis.data.go.kr/1130000/FftcBrandRlsInfo2_Service/getBrandinfo"
-YEARS = range(2019, 2025)
+YEARS = range(2018, 2026)  # 2018~2025 (2018·2025는 2026-10-14에 제공 확인)
 PAGE_SIZE = 1000
 FIELDS = ["jngBizCrtraYr", "brandMnno", "brandNm", "indutyLclasNm", "indutyMlsfcNm",
           "majrGdsNm", "jngBizStrtDate", "jnghdqrtrsMnno", "corpNm"]

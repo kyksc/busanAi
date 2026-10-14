@@ -26,7 +26,7 @@ create index if not exists stores_dong_idx   on stores (snapshot, dong, industry
 create index if not exists stores_legal_idx  on stores (snapshot, legal_dong, industry_minor);
 create index if not exists stores_gu_idx     on stores (snapshot, gu, industry_minor);
 
-create table if not exists population_dong (
+create table if not exists dong_population (
   year                   int  not null,   -- 12월 말 기준 (2020~2024)
   gu                     text not null,
   dong                   text not null,   -- 행정동명
@@ -38,7 +38,7 @@ create table if not exists population_dong (
   primary key (year, gu, dong)
 );
 
-create table if not exists stations (
+create table if not exists subway_stations (
   name     text not null,                -- 역명 (정규화: '역' 접미 제거)
   line     text,
   operator text,
@@ -46,7 +46,7 @@ create table if not exists stations (
   lon      double precision
 );
 
-create table if not exists station_ridership (
+create table if not exists station_traffic (
   year    int  not null,
   station text not null,                 -- 부산교통공사 1~4호선만 (환승역은 호선 합산)
   riders  bigint,                        -- 연간 승차+하차
@@ -65,7 +65,7 @@ create table if not exists closure_stats (
 );
 
 -- 모델 예측 결과 (백엔드/모델 담당이 채운다): 동 x 업종 점수
-create table if not exists dong_scores (
+create table if not exists dong_prediction_scores (
   gu         text not null,
   dong       text not null,
   industry   text not null,
@@ -79,23 +79,23 @@ create table if not exists dong_scores (
 
 -- ---- 읽기 전용 접근 (PRD 10장: 키워드 차단 + 읽기 전용 계정 + RLS 이중 강제) ----
 alter table stores            enable row level security;
-alter table population_dong   enable row level security;
-alter table stations          enable row level security;
-alter table station_ridership enable row level security;
+alter table dong_population   enable row level security;
+alter table subway_stations          enable row level security;
+alter table station_traffic enable row level security;
 alter table closure_stats     enable row level security;
-alter table dong_scores       enable row level security;
+alter table dong_prediction_scores       enable row level security;
 
 create policy "read only" on stores            for select using (true);
-create policy "read only" on population_dong   for select using (true);
-create policy "read only" on stations          for select using (true);
-create policy "read only" on station_ridership for select using (true);
+create policy "read only" on dong_population   for select using (true);
+create policy "read only" on subway_stations          for select using (true);
+create policy "read only" on station_traffic for select using (true);
 create policy "read only" on closure_stats     for select using (true);
-create policy "read only" on dong_scores       for select using (true);
+create policy "read only" on dong_prediction_scores       for select using (true);
 
 -- Text-to-SQL 전용 계정. 이 계정에는 SELECT만 준다. 비밀번호는 Supabase 대시보드에서 따로 설정한다.
 -- create role text2sql_reader login password '<대시보드에서 설정>';
 -- grant usage on schema public to text2sql_reader;
--- grant select on stores, population_dong, stations, station_ridership, closure_stats, dong_scores to text2sql_reader;
+-- grant select on stores, dong_population, subway_stations, station_traffic, closure_stats, dong_prediction_scores to text2sql_reader;
 -- alter role text2sql_reader set statement_timeout = '5s';
 
 -- ---- 예시 질문과 SQL (Text-to-SQL 프롬프트의 few-shot 후보) ----
@@ -112,6 +112,6 @@ create policy "read only" on dong_scores       for select using (true);
 -- "서면역에서 제일 가까운 치킨집 3곳"
 --   (환승역은 호선마다 한 줄이라 한 줄만 고른다: 서면역은 1·2호선 두 줄)
 --   select s.name, s.road_address from stores s,
---     (select lat, lon from stations where name = '서면' limit 1) t
+--     (select lat, lon from subway_stations where name = '서면' limit 1) t
 --   where s.snapshot = '202512' and s.industry_minor = '치킨'
 --   order by (s.lat - t.lat)^2 + (s.lon - t.lon)^2 limit 3;

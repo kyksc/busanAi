@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fetch_ftc_brand_stats import PAGE_SIZE, RAW_DIR, load_key
 
 ENDPOINT = "https://apis.data.go.kr/1130000/FftcBrandFrcsDropInfo3_Service/getbrandFrcsDmsstus2"
-YEARS = range(2019, 2025)
+YEARS = range(2018, 2026)  # 2018~2025 (2018·2025는 2026-10-14에 제공 확인)
 WORKERS = 6
 
 
