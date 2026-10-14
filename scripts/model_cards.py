@@ -109,9 +109,12 @@ def prd_metrics(feats, version, tr, va):
     pr = np.mean(preds, axis=0)
     y = 1 - va["survived"].to_numpy()
     mk = (va["인허가_매칭"] == 1).to_numpy()
-    per = {i: roc_auc_score(y[(va["업종"].astype(str) == i).to_numpy()], pr[(va["업종"].astype(str) == i).to_numpy()])
-           for i in ("카페", "치킨", "미용실", "편의점")}
-    return roc_auc_score(y, pr), roc_auc_score(y[mk], pr[mk]), per
+    ind = va["업종"].astype(str).to_numpy()
+    names = ("카페", "치킨", "미용실", "편의점")
+    per = {i: roc_auc_score(y[ind == i], pr[ind == i]) for i in names}  # 전체 점포로 평가 (PRD 지표 기준, 인허가 미연결 점포 포함)
+    per_m = {i: roc_auc_score(y[mk & (ind == i)], pr[mk & (ind == i)]) for i in names}  # 인허가 연결 점포만 평가 (서비스 기준)
+    within = float(np.average([per_m[i] for i in names], weights=[(mk & (ind == i)).sum() for i in names]))
+    return roc_auc_score(y, pr), roc_auc_score(y[mk], pr[mk]), per, per_m, within
 
 
 def parse_table(path):
@@ -141,7 +144,7 @@ def main():
     rows = []
     for version, feats in VERSIONS.items():
         spec = json.loads((OUT_DIR / version / "features.json").read_text(encoding="utf-8"))
-        all_auc, matched_auc, per = prd_metrics(feats, version, tr, va)
+        all_auc, matched_auc, per, per_m, within = prd_metrics(feats, version, tr, va)
         by_group = {}
         for f in feats:
             by_group.setdefault(FEATURE_GROUP.get(f, "core"), []).append(f)
@@ -156,7 +159,8 @@ def main():
                  f"| 피처 수 | {len(feats)}개 |",
                  f"| val AUC (전체 점포로 학습, 전체 점포 평가: PRD 지표) | **{all_auc:.3f}** |",
                  f"| 〃 인허가 매칭 점포만 평가 | {matched_auc:.3f} |",
-                 f"| 업종별 AUC | " + " / ".join(f"{k} {v:.3f}" for k, v in per.items()) + " |",
+                 f"| 업종별 AUC, **전체 점포 평가** (PRD 지표 기준, 미연결 점포 포함이라 부풀려짐) | " + " / ".join(f"{k} {v:.3f}" for k, v in per.items()) + " |",
+                 f"| 업종별 AUC, **인허가 매칭 점포만 평가** (서비스 기준) | " + " / ".join(f"{k} {v:.3f}" for k, v in per_m.items()) + f" (가중평균 {within:.3f}) |",
                  f"| val AUC (매칭 점포만 학습·평가, `version_comparison.md`) | {matched_cmp.get(version, float('nan')):.3f} |",
                  f"| 〃 전체 연도 학습(참고, 학습 데이터 점수라 부풀려짐) | {allyears_cmp.get(version, float('nan')):.3f} |",
                  f"| 모델 | XGBoost depth {params['max_depth']}, lr {params['learning_rate']}, {params['n_estimators']}개, "
@@ -202,16 +206,28 @@ def main():
                   f"- 학습용 parquet: `data/processed/versions/{version}/{{train_2020,train_2021,train,val,test}}.parquet`, `features.json`",
                   f"- 학습된 모델: `data/processed/versions/{version}/models/xgb_s{{0,1,2}}.json` (2020~2022 학습), `models_all_years/` (2020~2024 관측 전체 학습, 서비스용)", ""]
         (CARD_DIR / f"{version}.md").write_text("\n".join(lines), encoding="utf-8")
-        rows.append((version, len(feats), all_auc, matched_auc, per))
+        rows.append((version, len(feats), all_auc, matched_auc, per, per_m, within))
         print(f"{version}: {len(feats)}개, 전체 {all_auc:.3f}, 매칭 {matched_auc:.3f}", flush=True)
 
     idx = ["# 모델 버전 정리", "",
-           "버전마다 피처 구성, 주의사항, 성능을 `{버전}.md`에 정리했다. 성능은 전체 점포로 학습(2020~2022)하고 val(2023 관측) 전체 점포로 평가한 값(PRD 지표)과 "
-           "인허가 매칭 점포만 평가한 값이다. 테스트셋은 쓰지 않았다.", "",
-           "| 버전 | 피처 수 | val AUC (전체 점포) | val AUC (매칭 점포) | 카페 | 치킨 | 미용실 | 편의점 | 한 줄 설명 |",
-           "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
-    for v, n, a, m, per in rows:
-        idx.append(f"| [{v}]({v}.md) | {n} | {a:.3f} | {m:.3f} | {per['카페']:.3f} | {per['치킨']:.3f} | {per['미용실']:.3f} | {per['편의점']:.3f} | {note(v)[:60]}... |")
+           "버전마다 피처 구성, 주의사항, 성능을 `{버전}.md`에 정리했다. 학습은 **전체 점포**(인허가 미연결 포함, 2020~2022 관측), 평가는 val(2023 관측)이다. 테스트셋은 쓰지 않았다.", "",
+           "- **서비스 기준 = 인허가 매칭 점포만 평가**한 값. 서비스는 인허가 연결 점포만 다룬다.",
+           "- **전체 점포 평가 = PRD 지표**. 인허가 미연결 점포(폐업률 17.7%, 연결 점포 7.6%)를 가려내는 몫이 섞여 AUC가 약 0.03 높다. 서비스 성능이 아니다.",
+           "- 같은 버전이 `version_comparison.md`(매칭 점포만 학습)와 값이 조금 다른 것은 설정이 아니라 **학습 모집단** 차이다.",
+           "- 신뢰구간은 약 ±0.017이라 그보다 작은 버전 차이는 구분되지 않는다 (`HISTORY.md` §6).", "",
+           "## 1. 버전별 성능", "",
+           "| 버전 | 피처 수 | val AUC (전체 점포, PRD 지표) | val AUC (매칭 점포, **서비스 기준**) | 업종 안 가중평균 (매칭) | 한 줄 설명 |",
+           "|---|---:|---:|---:|---:|---|"]
+    for v, n, a, m, per, per_m, within in rows:
+        idx.append(f"| [{v}]({v}.md) | {n} | {a:.3f} | {m:.3f} | {within:.3f} | {note(v)[:60]}... |")
+    idx += ["", "## 2. 업종별 AUC: 평가 모집단에 따라 다르다", "",
+            "| 버전 | 카페 (전체) | 치킨 (전체) | 미용실 (전체) | 편의점 (전체) | 카페 (**매칭**) | 치킨 (**매칭**) | 미용실 (**매칭**) | 편의점 (**매칭**) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for v, n, a, m, per, per_m, within in rows:
+        idx.append(f"| {v} | {per['카페']:.3f} | {per['치킨']:.3f} | {per['미용실']:.3f} | {per['편의점']:.3f} | "
+                   f"**{per_m['카페']:.3f}** | **{per_m['치킨']:.3f}** | **{per_m['미용실']:.3f}** | **{per_m['편의점']:.3f}** |")
+    idx += ["", "(전체) 열은 인허가 미연결 점포를 포함해 부풀려진 값이다. 서비스 성능으로는 (매칭) 열을 쓴다.",
+            "더 이른 판의 표는 업종별 열이 전체 점포 기준인데도 표 머리말이 \"매칭 점포\"로 읽혀 오해하기 쉬웠다 (2026-10-14 수정)."]
     idx += ["", "공통 주의: 점수는 숫자보다 등급으로 보여주고, 정적 한 장짜리 피처(공시지가·이동·시간 매출·생활인구)가 있는 버전은 과거 시점 성능이 낙관적이다."]
     (CARD_DIR / "README.md").write_text("\n".join(idx) + "\n", encoding="utf-8")
     print("-> docs/data/models/")
