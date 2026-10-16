@@ -97,6 +97,7 @@ python brand_features.py           # 점포의 브랜드 통계 (가맹점수·�
 python grid_features.py            # 500m 격자 통계(인구·종사자·사업체, 연도별). 효과 없어 어느 버전에도 안 넣음. data/raw/_census_*, _grid_border_* 필요
 python store_extra_features.py   # 브랜드 추세·인허가 세부 피처 (효과 없어 어느 버전에도 안 넣음)
 python license_close_labels.py   # 폐업신고일 기준 1·2·3년 라벨(인허가 연결 점포) -> data/processed/license_close_labels.parquet
+python snapshot_sangga_api.py     # (분기마다) 상가정보 API로 부산 현재 스냅샷 보관 -> data/raw/sangga_api/ (.env FTC_BRAND_LIST_KEY)
 python make_versions.py        # 피처 구성 8개 버전 parquet -> data/processed/versions/{A_base,B_prev_all,E_all,F_compact,I_brand,J_best,K_robust,N_allfeat}/ (G, H, L_30feat, M_ensemble은 2026-10-10 정리, G·H 정의만 make_versions.py ARCHIVED_VERSIONS에 보관)
 python compare_versions.py [--all-years]   # 버전별 모델 학습(xgboost 필요). --all-years는 2020~2024 관측 전체로 학습한 서비스용
 python demo_questions.py [--all-years]     # 발표 데모 질문 6개를 버전별로 답 -> docs/data/demo_questions*.md
