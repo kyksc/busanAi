@@ -21,14 +21,17 @@
 import csv
 import random
 from collections import Counter, defaultdict
+import os
 from pathlib import Path
 
 from build_labels import PAIRS, normalize_name
+_SUF = ("" if os.environ.get("CITY", "부산") == "부산" else "_seoul") + ("_q" if os.environ.get("QUARTERLY") else "")
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
-INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
+INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / ("interim" + _SUF)
 
-RAW_NAME_TEMPLATE = "상가(상권)정보_부산_{period}.csv"
+CITY = os.environ.get("CITY", "부산")
+RAW_NAME_TEMPLATE = "상가(상권)정보_" + CITY + "_{period}.csv"
 TARGET_SUBCATEGORIES = {"카페", "편의점", "미용실", "치킨"}
 
 SEED_PERIODS = {
@@ -38,6 +41,11 @@ SEED_PERIODS = {
     "202312": ["202112", "202212", "202312"],
     "202412": ["202212", "202312", "202412"],
 }
+
+if os.environ.get("QUARTERLY"):
+    from build_labels import PAIRS as _P, PREV_PERIOD as _PV, QUARTER_FILES as _QF
+    _i = {p: k for k, p in enumerate(_QF)}
+    SEED_PERIODS = {t: [_QF[max(_i[t] - 8, 0)], _PV[t], t] for t, _ in _P}  # 브랜드 사전은 2년 전, 1년 전, 관측 시점 스냅샷
 
 MIN_GROUP_SIZE = 3  # 2022-12 채점 샘플 기준으로 정한 값 (PRD 11.5 팀 결정 필요)
 MIN_PREFIX_LEN = 2

@@ -14,6 +14,7 @@
 같은 가게가 번호 여러 개로 중복 등록된 경우(build_labels 4차 보정)는 한 가게로 센다.
 """
 import csv
+import os
 from pathlib import Path
 
 import numpy as np
@@ -21,11 +22,13 @@ from pyproj import Transformer
 from scipy.spatial import cKDTree
 
 from build_labels import PAIRS, duplicate_group_ids, load_rows
+_SUF = ("" if os.environ.get("CITY", "부산") == "부산" else "_seoul") + ("_q" if os.environ.get("QUARTERLY") else "")
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
-INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
+INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / ("interim" + _SUF)
 
-RAW_NAME_TEMPLATE = "상가(상권)정보_부산_{period}.csv"
+CITY = os.environ.get("CITY", "부산")
+RAW_NAME_TEMPLATE = "상가(상권)정보_" + CITY + "_{period}.csv"
 RADIUS_M = 300
 
 _transformer = Transformer.from_crs("EPSG:4326", "EPSG:5179", always_xy=True)

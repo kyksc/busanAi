@@ -49,6 +49,7 @@ PRD 8.1 연도 기준 분할에 맞춰 생성한다:
       중복등록수(묶음 크기, 중복 없으면 1)
 """
 import csv
+import os
 import re
 import unicodedata
 from collections import defaultdict
@@ -60,10 +61,13 @@ from pyproj import Transformer
 from scipy.spatial import cKDTree
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
-OUT_DIR = Path(__file__).resolve().parent.parent / "data" / "processed"
+CITY = os.environ.get("CITY", "부산")  # 서울이면 data/processed_seoul 에 쓴다
+QUARTERLY = bool(os.environ.get("QUARTERLY"))  # 분기 코호트 모드 (QUARTERLY=1)
+_SUF = ("" if CITY == "부산" else "_seoul") + ("_q" if QUARTERLY else "")
+OUT_DIR = Path(__file__).resolve().parent.parent / "data" / ("processed" + _SUF)
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-RAW_NAME_TEMPLATE = "상가(상권)정보_부산_{period}.csv"
+RAW_NAME_TEMPLATE = "상가(상권)정보_" + CITY + "_{period}.csv"
 
 PAIRS = [
     ("202012", "202112"),  # 학습(추가): 2020 관측 -> 2021 생존
@@ -90,6 +94,24 @@ AFTER_COMPARE = {
     "202412": "202512",
     "202512": "202606",
 }
+
+# 분기 코호트: 관측 T마다 1년 뒤(T+4분기)를 비교시점으로 한다. 파일은 data/raw의 분기 스냅샷 (2025-09 분기 파일은 202510으로 저장됨).
+QUARTER_FILES = ["201912", "202003", "202006", "202009", "202012", "202103", "202106", "202109", "202112", "202203", "202206",
+                 "202209", "202212", "202303", "202306", "202309", "202312", "202403", "202406", "202409", "202412", "202503",
+                 "202506", "202510", "202512", "202603", "202606"]
+# 학습 코호트는 비교시점이 검증 관측(2023-12) 이전인 것만 (라벨 구간이 검증과 겹치지 않게). T-1년 스냅샷이 필요해 2020-12부터.
+QUARTER_TRAIN_T = ["202012", "202103", "202106", "202109", "202112", "202203", "202206", "202209", "202212"]
+QUARTER_VAL_T = ["202312"]
+# 확장 코호트(EXTENDED=1): 2024-06 관측까지 학습 후보, 2025-06 관측(비교 2026-06, 마지막 스냅샷)은 가장 최근 평가용.
+# 2026-06 다음 스냅샷은 없어서 이 코호트는 발행공백(3차)·지연재등록(5차) 보정을 못 한다 (폐업률이 조금 높게 나온다).
+QUARTER_EXT_T = ["202012", "202103", "202106", "202109", "202112", "202203", "202206", "202209", "202212",
+                 "202303", "202306", "202309", "202312", "202403", "202406", "202506"]
+if QUARTERLY:
+    _ix = {p: i for i, p in enumerate(QUARTER_FILES)}
+    _ts = QUARTER_EXT_T if os.environ.get("EXTENDED") else QUARTER_TRAIN_T + QUARTER_VAL_T
+    PAIRS = [(t, QUARTER_FILES[_ix[t] + 4]) for t in _ts]
+    PREV_PERIOD = {t: QUARTER_FILES[_ix[t] - 4] for t, _ in PAIRS}
+    AFTER_COMPARE = {c: (QUARTER_FILES[_ix[c] + 1] if _ix[c] + 1 < len(QUARTER_FILES) else None) for _, c in PAIRS}
 
 KEEP_COLUMNS = [
     "상가업소번호", "상호명", "지점명",
@@ -228,7 +250,7 @@ def build_pair(base_period, compare_period):
     reregistered = find_reregistered(closed_rows, new_rows)
 
     after_period = AFTER_COMPARE[compare_period]
-    after_rows = load_rows(after_period)
+    after_rows = load_rows(after_period) if after_period else []
     after_ids = {r["상가업소번호"] for r in after_rows}
     gap_filled = {
         r["상가업소번호"] for r in closed_rows

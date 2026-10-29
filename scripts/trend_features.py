@@ -18,14 +18,17 @@ T-1 시점 분모가 0이면 정의할 수 없으므로 빈 값으로 남겨 결
 """
 import csv
 from collections import Counter
+import os
 from pathlib import Path
 
 from build_labels import PAIRS, duplicate_group_ids, load_rows
+_SUF = ("" if os.environ.get("CITY", "부산") == "부산" else "_seoul") + ("_q" if os.environ.get("QUARTERLY") else "")
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
-INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
+INTERIM_DIR = Path(__file__).resolve().parent.parent / "data" / ("interim" + _SUF)
 
-RAW_NAME_TEMPLATE = "상가(상권)정보_부산_{period}.csv"
+CITY = os.environ.get("CITY", "부산")
+RAW_NAME_TEMPLATE = "상가(상권)정보_" + CITY + "_{period}.csv"
 
 PREV_PERIOD = {
     "202012": "201912",
@@ -34,6 +37,9 @@ PREV_PERIOD = {
     "202312": "202212",
     "202412": "202312",
 }
+
+if os.environ.get("QUARTERLY"):
+    from build_labels import PREV_PERIOD  # noqa: F811
 
 
 def count_by_dong(period):

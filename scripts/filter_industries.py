@@ -9,12 +9,14 @@ data/processed의 라벨셋 각각에서 PRD 3.1 대상 4개 업종만 추려 da
 """
 import csv
 from collections import Counter
+import os
 from pathlib import Path
 
 from build_labels import PAIRS
+_SUF = ("" if os.environ.get("CITY", "부산") == "부산" else "_seoul") + ("_q" if os.environ.get("QUARTERLY") else "")
 
-IN_DIR = Path(__file__).resolve().parent.parent / "data" / "processed"
-OUT_DIR = Path(__file__).resolve().parent.parent / "data" / "interim"
+IN_DIR = Path(__file__).resolve().parent.parent / "data" / ("processed" + _SUF)
+OUT_DIR = Path(__file__).resolve().parent.parent / "data" / ("interim" + _SUF)
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 TARGET_SUBCATEGORIES = {"카페", "편의점", "미용실", "치킨"}
