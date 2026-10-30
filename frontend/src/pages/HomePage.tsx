@@ -1,6 +1,7 @@
 import { animate, motion, useMotionValueEvent, useReducedMotion, useScroll, type AnimationPlaybackControls } from 'motion/react'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router'
+import { AccountMenu } from '../components/Layout'
 import GardenCanvas from '../components/garden/GardenCanvas'
 import { GARDEN, STAGE_COUNT } from '../components/garden/scenes'
 import { EASE } from '../lib/transitions'
@@ -203,6 +204,7 @@ export default function HomePage() {
             <Link to="/history" className="hover:underline">이력</Link>
             <Link to="/compare" className="hover:underline">비교</Link>
           </nav>
+          <AccountMenu />
         </div>
       </header>
 

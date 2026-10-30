@@ -1,5 +1,6 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { Link, NavLink, useLocation, useOutlet } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate, useOutlet } from 'react-router'
+import { useAuth } from '../auth/auth'
 import { EASE } from '../lib/transitions'
 import GardenBackground from './GardenBackground'
 
@@ -8,6 +9,45 @@ const NAV = [
   { to: '/history', label: '이력' },
   { to: '/compare', label: '비교' },
 ]
+
+// 헤더 오른쪽 계정 표시: 로그인했으면 이메일 + 로그아웃, 아니면 로그인 링크
+export function AccountMenu() {
+  const { user, signOut } = useAuth()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+
+  if (!user) {
+    if (pathname === '/login') return null
+    return (
+      <Link to="/login" className="font-dm-mono text-[11px] tracking-[.06em] text-sub uppercase hover:text-fg">
+        로그인
+      </Link>
+    )
+  }
+
+  async function handleSignOut() {
+    try {
+      await signOut()
+    } finally {
+      navigate('/', { replace: true })
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-3">
+      <span className="hidden max-w-[180px] truncate font-dm-mono text-[10px] tracking-[.04em] text-sub md:inline" title={user.email}>
+        {user.email}
+      </span>
+      <button
+        type="button"
+        onClick={handleSignOut}
+        className="rounded-full border border-line px-3 py-1.5 font-dm-mono text-[11px] tracking-[.06em] text-sub uppercase transition-colors hover:border-garden-deep/40 hover:text-fg"
+      >
+        로그아웃
+      </button>
+    </div>
+  )
+}
 
 export default function Layout() {
   const location = useLocation()
@@ -61,6 +101,7 @@ export default function Layout() {
                   </NavLink>
                 ))}
               </nav>
+              <AccountMenu />
             </div>
           </header>
         )}
