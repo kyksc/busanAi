@@ -59,9 +59,8 @@ def feature_of(text: str):
         return "구"
     return None
 
-# TODO(모델 담당과 협의): area_scores.json 에는 요인 문장만 있고 SHAP 값이 없다.
-#   값이 생기기 전까지는 순위만 나타내는 임시 값(±0.03, ±0.02, ±0.01)을 쓴다. 크기 자체에는 의미가 없다.
-#   요인이 {"text", "shap"} 형태로 오면 아래 코드가 실제 SHAP 값을 그대로 쓴다.
+# 점수표 row 의 positive/negative = [{feature, value, shap, text}] (PR #3 부터, predict() 와 같은 형식).
+#   예전 점수표처럼 positive_factors 문장만 있으면 순위만 나타내는 임시 값(±0.03, ±0.02, ±0.01)을 쓴다.
 RANK_PLACEHOLDER = [0.03, 0.02, 0.01]
 
 def to_factors(items: list, sign: int, used: set):
@@ -70,6 +69,8 @@ def to_factors(items: list, sign: int, used: set):
         text = item["text"] if isinstance(item, dict) else item
         if isinstance(item, dict) and item.get("shap") is not None:
             value = float(item["shap"])
+            if value * sign <= 0:  # 반올림으로 0(-0.0 포함)이 된 요인: 기여가 없고, 프론트는 0 이상을 '유리'로 그린다
+                continue
         else:
             value = sign * RANK_PLACEHOLDER[i]
         feature = (item.get("feature") if isinstance(item, dict) else None) or feature_of(text) or f"factor_{i}"
@@ -102,8 +103,8 @@ def predict_survival(dong: str, category: str, franchise: bool = False):
         # 점수를 0~1 로 옮겨 둔다 → 확률이 아니다. 프론트와 계약에서 이 필드를 빼는 것을 협의할 것
         "survivalProb": round(score / 100, 3),
         "diffFromAvg": round(score - category_average[(category, franchise)], 1),
-        "positives": to_factors(row["positive_factors"], +1, used),
-        "negatives": to_factors(row["negative_factors"], -1, used),
+        "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
+        "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
     }
 
 def dummy_prediction(dong: str, category: str):

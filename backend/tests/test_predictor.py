@@ -48,7 +48,8 @@ def test_franchise_row():
 def test_uses_shap_value_when_present():
     p = predictor.predict_survival("부전2동", "카페")
     assert p["positives"][0]["value"] == 0.21
-    assert p["negatives"][0] == {"feature": "반경300m_동종업종수", "label": "반경 300m 안 카페 87곳 (상위 4%)", "value": -0.08}
+    assert p["negatives"] == [{"feature": "반경300m_동종업종수", "label": "반경 300m 안 카페 87곳 (상위 4%)", "value": -0.08}]
+    # shap -0.0 요인은 빠진다 (프론트가 0 이상을 '유리'로 그리므로)
 
 
 def test_no_data_returns_none():

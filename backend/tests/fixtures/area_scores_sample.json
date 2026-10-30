@@ -8,8 +8,11 @@
    "positive_factors": ["동네 카페 수 1년 새 +0.0% (하위 36%)", "부산진구 지역"],
    "negative_factors": ["반경 300m 안 카페 110곳 (상위 1%)"]},
   {"구": "부산진구", "행정동": "부전2동", "업종": "카페", "프랜차이즈": false, "score": 91.3, "sites": 155,
-   "positive_factors": [{"text": "부산진구 지역", "shap": 0.21}],
-   "negative_factors": [{"text": "반경 300m 안 카페 87곳 (상위 4%)", "shap": -0.08, "feature": "반경300m_동종업종수"}]},
+   "positive_factors": ["부산진구 지역"],
+   "negative_factors": ["반경 300m 안 카페 87곳 (상위 4%)", "동 인구 14,234명 (하위 33%)"],
+   "positive": [{"feature": "구", "value": "부산진구", "shap": 0.21, "text": "부산진구 지역"}],
+   "negative": [{"feature": "반경300m_동종업종수", "value": 87.0, "shap": -0.08, "text": "반경 300m 안 카페 87곳 (상위 4%)"},
+                {"feature": "동총인구", "value": 14234.0, "shap": -0.0, "text": "동 인구 14,234명 (하위 33%)"}]},
   {"구": "중구", "행정동": "남포동", "업종": "치킨", "프랜차이즈": false, "score": 50.0, "sites": 12,
    "positive_factors": ["대로변 위치"],
    "negative_factors": ["가장 가까운 역까지 120m (가까운 쪽 상위 5%)"]}
