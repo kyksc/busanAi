@@ -3,6 +3,21 @@
 feature/frontend-ui + feature/llm-chat + feature/model-training 을 합친 뒤, 백엔드가 데이터팀 J_best 모델을 실제로 부르도록 바꾼 것.
 원본 저장소(feature/data-pipeline, C:/busanAi)의 scripts/·data/를 BUSANAI_DATA_ROOT로 읽는다.
 
+## 2026-10-31: 서비스 모델을 J_best에서 T_tuned_all로 교체 (아래 "바뀐 점" 이하는 J_best 때 기록이라 모델 이름만 읽을 것)
+- 모델: `data/processed/versions/T_tuned_all/models_all_years` (동민님 38업종 학습, 피처 39개, 시드 3개 평균). 서비스 업종은 기존 4개 그대로.
+  같은 검증 가게 14,202곳(기존 4업종)에서 AUC 0.6814 vs J_best 0.6732, 차이 +0.0082 [+0.0019, +0.0148] (쌍체 부트스트랩 1,000회, 유의). PR-AUC 0.1412, 최대 F1 0.2176.
+  (T_tuned 4업종 모델은 0.6782. 38업종 전체 AUC는 0.6688이고 서비스 기준과 모집단이 다르다.)
+- predictor.py: 모델 경로·범주 목록을 features.json에서 읽는다(`compare_versions` 의존 제거). `model_input()`이 추세 백분위와 파생 4개
+  (동종업종비중, 시설면적·영업연수·동종업종수의 같은 업종 안 백분위)를 학습 때와 같은 방식으로 만든다.
+  이동·매출 파생 4개(이동_대_인구비 등)는 이 모델 학습 데이터에서 전부 결측이라 서빙도 결측으로 둔다 (정적 2022·2023 데이터는 쓰지 않는다).
+  이유 표시에서는 파생 피처의 SHAP 기여를 원래 피처(영업연수·면적·동종업종수·밀도)에 합친다.
+- build_model_ref.py (새) -> model_ref.json: 파생 백분위의 기준 분포(38업종 학습 parquet의 test 스플릿), 업종별 면적·영업연수 중앙값.
+  학습 parquet 위치는 BUSANAI_TRAIN_DIR (기본 C:/busanAi-ext/data/processed). 편의점은 학습에서 면적이 95% 비어 있어 면적 기본값을 비운다.
+- 다시 만든 것: service_ref.json (206개 행정동 x 4업종, 2분), store_ref.json (build_store_ref.py). 순서: build_model_ref -> build_store_ref -> build_service_ref.
+- 검증: 점포 150곳(브랜드 연결 없음)에서 서빙 경로와 학습 parquet 경로의 예측 상관 0.987 (평균 절대 차이 0.007). 시험은 BUSANAI_PERIOD=202412.
+- xgboost 3.2.0 고정. 영업연수를 바꾸면 점수가 오른다(카페 한 곳에서 1.5년 17점, 모름 54점, 10년 68점을 확인. J_best는 0년 85, 3년 82, 10년 88로 비단조였다. 여러 점포에서 단조성을 전부 확인하지는 않았다).
+- 한계: 38업종 전체를 서비스에 내는 것은 하지 않았다 (업종 별칭, 프론트 목록, 새 업종 브랜드·업종경기 매핑, 라벨 보정 검수가 먼저). 브랜드 기준표(service_ref_brand.json)는 요청 때 만들어지는 캐시이고 새 모델로 다시 검증하지 않았다.
+
 ## 바뀐 점
 - backend/predictor.py (새): (동, 업종, 브랜드) -> 프론트 PredictResponse. J_best 32개 피처, 격자 평균 SHAP 이유.
 - backend/build_service_ref.py (새): 부산 192개 동 x 4업종 점수 기준표 -> service_ref.json (3분)

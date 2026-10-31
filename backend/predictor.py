@@ -1,4 +1,5 @@
-"""J_best 모델로 (동, 업종, 브랜드) 예측 -> 프론트 PredictResponse 형태.
+"""T_tuned_all 모델(동민님 38업종 학습, 피처 39개)로 (동, 업종, 브랜드) 예측 -> 프론트 PredictResponse 형태.
+서비스에 내는 업종은 기존 4개다. 38업종 모델이 기존 4업종에서 더 낫다(val AUC 0.6814 vs T_tuned 0.6782).
 
 데이터팀 저장소(scripts/, data/)를 BUSANAI_DATA_ROOT로 가리켜서 쓴다 (기본 C:/busanAi).
 처음 호출할 때 점포 스냅샷과 통계를 읽느라 30초쯤 걸리므로 서버 시작 때 warmup()을 부른다.
@@ -19,9 +20,12 @@ import numpy as np
 import pandas as pd
 
 DATA_ROOT = Path(os.getenv("BUSANAI_DATA_ROOT", "C:/busanAi"))
-VERSION = "J_best"
+VERSION = os.getenv("BUSANAI_VERSION", "T_tuned_all")
+VERSIONS_DIR = DATA_ROOT / "data" / "processed" / "versions"
+MODEL_REF_PATH = Path(__file__).resolve().parent / "model_ref.json"  # build_model_ref.py가 만든다: 백분위 기준 분포, 업종별 중앙값
 # 2020~2024 관측으로 학습한 최종본. 시험(2024->2025)까지 학습에 쓰였으므로 이 모델의 AUC는 잴 수 없다. "models"로 바꾸면 2020~2022 학습본
 MODEL_SET = os.getenv("BUSANAI_MODEL_SET", "models_all_years")
+PERIOD = os.getenv("BUSANAI_PERIOD", "202512")  # 서비스 기준 시점. 검증 때만 202412(학습 test 스플릿)로 바꾼다
 INDUSTRIES = ["카페", "치킨", "편의점", "미용실"]
 REF_PATH = Path(__file__).resolve().parent / "service_ref.json"
 TOP_K = 3
@@ -79,28 +83,83 @@ class ServiceError(ValueError):
     """사용자에게 그대로 보여줄 수 있는 입력 오류."""
 
 
-def _load_models(cv):
+def _load_models():
     import xgboost as xgb
     out = []
-    for path in sorted((cv.OUT_DIR / VERSION / MODEL_SET).glob("xgb_s*.json")):
+    for path in sorted((VERSIONS_DIR / VERSION / MODEL_SET).glob("xgb_s*.json")):
         m = xgb.XGBClassifier(enable_categorical=True, tree_method="hist")
         m.load_model(path)
         out.append(m)
     return out
 
 
+RANK_SRC = {"시설면적_업종내백분위": "인허가_시설면적", "영업연수_업종내백분위": "인허가_영업연수", "동종업종수_업종내백분위": "반경300m_동종업종수"}
+# SHAP 기여는 파생 피처의 몫을 원래 피처에 합쳐서 보여 준다 (화면에는 원래 피처 문장만 있다)
+SHAP_MERGE = {"시설면적_업종내백분위": "인허가_시설면적", "영업연수_업종내백분위": "인허가_영업연수",
+              "동종업종수_업종내백분위": "반경300m_동종업종수", "동종업종비중": "반경300m_밀도"}
+
+
+def _rank_pct(arr, value):
+    """값이 기준 분포에서 차지하는 백분위 (pandas rank(pct=True)와 같은 평균 순위). arr은 정렬된 numpy 배열."""
+    if value is None or pd.isna(value) or len(arr) == 0:
+        return np.nan
+    less = np.searchsorted(arr, value, side="left")
+    equal = np.searchsorted(arr, value, side="right") - less
+    return (less + (equal + 1) / 2) / len(arr)
+
+
 @lru_cache(maxsize=1)
 def _state():
-    import compare_versions as cv
     import serving_features as sf
-    spec = json.loads((cv.OUT_DIR / VERSION / "features.json").read_text(encoding="utf-8"))
-    _, _, train, _, _ = cv.prepare(VERSION)
-    area_median = {ind: float(v) for ind, v in train.groupby("업종", observed=True)["인허가_시설면적"].median().items()}
+    spec = json.loads((VERSIONS_DIR / VERSION / "features.json").read_text(encoding="utf-8"))
+    if not MODEL_REF_PATH.exists():
+        raise ServiceError("model_ref.json이 없습니다. build_model_ref.py를 먼저 실행하세요.")
+    ref = json.loads(MODEL_REF_PATH.read_text(encoding="utf-8"))
+    fb = sf.FeatureBuilder(period=PERIOD)
+    # 동점포증감률·업종점포증감률의 백분위 기준: 학습 때는 스플릿 안 전체 점포(38업종)였다. 서비스는 T 스냅샷의 같은 업종 점포 전체
+    industries = set(spec["industries"])
+    trend = {c: [] for c in spec["percentile_by_year"]}
+    seen = set()
+    for i in range(len(fb.rows)):
+        if fb.subcat[i] not in industries or fb.gid[i] in seen:
+            continue
+        seen.add(fb.gid[i])
+        d = fb.dong_of[i][1]
+        for c, v in (("동점포증감률", sf._rate(fb.curr_total.get(d, 0), fb.prev_total.get(d, 0))),
+                     ("업종점포증감률", sf._rate(fb.curr_industry.get((d, fb.subcat[i]), 0), fb.prev_industry.get((d, fb.subcat[i]), 0)))):
+            if v is not None:
+                trend[c].append(v)
+    fb._percentile_ref = {c: np.sort(np.array(v)) for c, v in trend.items()}
     return {
-        "cv": cv, "fb": sf.FeatureBuilder(), "spec": spec, "models": _load_models(cv),
-        "area_median": area_median,
-        "tenure_median": {ind: float(v) for ind, v in train.groupby("업종", observed=True)["인허가_영업연수"].median().items()},
+        "fb": fb, "spec": spec, "models": _load_models(),
+        "cats": spec["categories_models_all_years" if MODEL_SET == "models_all_years" else "categories_models"],
+        "ind_ref": {ind: {c: np.array(v) for c, v in cols.items()} for ind, cols in ref["ind_ref"].items()},
+        "area_median": ref["area_median"], "tenure_median": ref["tenure_median"],
     }
+
+
+def model_input(grid):
+    """격자 피처 DataFrame -> 모델 입력. 추세는 백분위, 파생 4개와 범주형은 학습 때와 같은 방식으로 만든다."""
+    s = _state()
+    spec, fb = s["spec"], s["fb"]
+    X = grid.copy()
+    for c in spec["percentile_by_year"]:
+        X[c] = [fb.percentile(c, v) for v in X[c]]
+    total = pd.to_numeric(X["반경300m_전체점포수"], errors="coerce").replace(0, np.nan)
+    X["동종업종비중"] = pd.to_numeric(X["반경300m_동종업종수"], errors="coerce") / total
+    for derived, src in RANK_SRC.items():
+        X[derived] = [_rank_pct(s["ind_ref"][ind][src], v) for ind, v in zip(X["업종"], pd.to_numeric(X[src], errors="coerce"))]
+    for c in spec["features"]:
+        if c in spec["categorical"]:
+            X[c] = pd.Categorical(X[c].astype(str), categories=s["cats"][c])
+        else:  # 이 모델 학습 데이터에서 통째로 비어 있던 이동·매출 파생 4개, 브랜드를 입력하지 않았을 때의 브랜드 열
+            X[c] = pd.to_numeric(X[c], errors="coerce").astype(float) if c in X else np.nan
+    return X[spec["features"]]
+
+
+def predict_risk(X):
+    """폐업 확률 (시드 3개 평균). 모델은 1 - survived를 맞힌다."""
+    return np.mean([m.predict_proba(X)[:, 1] for m in _state()["models"]], axis=0)
 
 
 @lru_cache(maxsize=1)
@@ -139,9 +198,8 @@ def risk_of_dong(industry, dong, gu=None, brand=None, franchise=False, area=None
     if area is None:
         area = s["area_median"][industry]
     grid = fb.dong_features(industry, dong, gu=gu, area=area, brand_name=brand, franchise=franchise)
-    X = fb.to_model_input(grid, VERSION)
-    risk = s["cv"].predict(s["models"], X, s["spec"]["features"])
-    return grid, X, risk
+    X = model_input(grid)
+    return grid, X, predict_risk(X)
 
 
 BRAND_REF_PATH = Path(__file__).resolve().parent / "service_ref_brand.json"
@@ -183,9 +241,14 @@ def _reasons(industry, grid, X, show_extra=()):
     import xgboost as xgb
     s = _state()
     feats = s["spec"]["features"]
-    dm = xgb.DMatrix(X[feats], enable_categorical=True)
+    dm = xgb.DMatrix(X[feats], enable_categorical=True)  # feats는 모델 피처 전체. 합치기는 아래에서
     contrib = np.mean([m.get_booster().predict(dm, pred_contribs=True)[:, :-1] for m in s["models"]], axis=0)
     mean_contrib = -contrib.mean(axis=0)
+    merged = dict(zip(feats, mean_contrib))
+    for derived, src in SHAP_MERGE.items():
+        if derived in merged and src in merged:
+            merged[src] += merged.pop(derived)
+    feats, mean_contrib = list(merged), list(merged.values())
     brand_matched = grid["브랜드_매칭"].median() >= 0.5
     rows = []
     for f, c in zip(feats, mean_contrib):
@@ -290,8 +353,8 @@ def predict_store(industry, lat, lon, tenure_years=None, area=None, brand=None, 
         estimated.append("시설면적")
     feat["인허가_영업연수"] = float(tenure_years)
     grid = pd.DataFrame([feat])
-    X = fb.to_model_input(grid, VERSION)
-    risk = float(s["cv"].predict(s["models"], X, s["spec"]["features"])[0])
+    X = model_input(grid)
+    risk = float(predict_risk(X)[0])
     score = round(100 * (len(ref) - bisect.bisect_right(ref, risk)) / len(ref), 1)
     pos, neg = _reasons(industry, grid, X, show_extra=("인허가_영업연수", "인허가_시설면적"))
     return {
