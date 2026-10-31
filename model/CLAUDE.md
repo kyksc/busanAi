@@ -101,6 +101,7 @@
   - 브랜드 피처는 선택 입력 (없으면 `브랜드_매칭` 0, 나머지 결측). 브랜드 입력에 따라 점수가 크게 바뀐다 (예: 같은 편의점 자리 81점 vs 미입력 15점)
   - `업종경기_*`는 문장을 두지 않아 요인에서 빠진다 (전국 업종 지수라 같은 업종이면 어느 동이든 같은 값)
 
+- 38업종 T_tuned_all (2026-10-31): `notebooks/17_save_model.ipynb`가 `versions/T_tuned_all` 데이터로 `model/t_tuned_all/`에 저장 (val 0.6688, 데이터팀 모델과 같음). 동 점수표는 11번을 `AREA_MODEL=model/t_tuned_all`로 실행. 서빙 모델 교체(`model/` 기본값)는 팀 결정 후
 - 동 × 업종 점수표 `model/area_scores.json` (`notebooks/11_area_scores.ipynb`): 백엔드가 동 이름만 받을 때 쓴다. 점수는 같은 업종·같은 프랜차이즈 설정 안 동 백분위. 방식 확정은 팀 결정 대기
 
 ## 환경
