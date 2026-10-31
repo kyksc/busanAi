@@ -55,7 +55,6 @@ class PredictResponse(BaseModel):
     dong: str
     category: str
     score: float        # 업종 안 동 백분위 0~100 (model/area_scores.json)
-    survivalProb: float  # 확률 아님 — score / 100. 화면 미사용, 계약 유지용
     diffFromAvg: float   # 같은 업종 동 평균 점수 대비 차
     positives: list[ShapFactor]
     negatives: list[ShapFactor]

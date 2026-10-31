@@ -141,7 +141,7 @@ def numbers_grounded(reply: str, tool_result: dict):
     return all(float(n) in allowed for n in NUMBER_RE.findall(reply.replace(",", "")))
 
 def _for_llm(prediction: dict):
-    # LLM 에는 점수와 요인 문장만 준다. survivalProb(확률 아님)·value(임시 순위 값)는 오해를 부르므로 뺀다
+    # LLM 에는 점수와 요인 문장만 준다. value(SHAP 값)는 숫자 근거로 오해를 부르므로 뺀다
     return {
         "dong": prediction["dong"],
         "category": prediction["category"],

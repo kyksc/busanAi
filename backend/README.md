@@ -112,7 +112,7 @@ python scripts/build_dong_table.py
 - `503`: Gemini 설정 누락, 사용량 한도 초과, 재시도 2회 후에도 실패.
 
 ### 답변 생성 규칙 (`llm.generate_answer`)
-- LLM 에는 점수·평균 대비 차·요인 문장만 준다. `survivalProb`(확률 아님)·`value`(임시 값)는 주지 않는다.
+- LLM 에는 점수·평균 대비 차·요인 문장만 준다. `value`(SHAP 값)는 주지 않는다.
 - 점수를 확률·생존율(%)로 바꿔 말하지 않고, 요인을 인과로 단정하지 않는다 (데이터팀 serving_guide 주의사항).
 - 답변 속 숫자가 도구 결과에 없는 숫자면 그 답변을 버리고 템플릿 답변을 쓴다 (PRD 9장 환각 방지).
 
@@ -126,9 +126,10 @@ python scripts/build_dong_table.py
 | `category` | `카페` · `편의점` · `미용실` · `치킨` (모델·데이터와 같은 이름) |
 | `score` | 같은 업종·같은 프랜차이즈 설정에서 **동끼리 비교한 백분위** 0~100 (소수 1자리) |
 | `diffFromAvg` | `score` − 같은 업종 동 평균 점수 |
-| `survivalProb` | **확률이 아님.** 점수표에 확률이 없어 `score / 100` 을 넣는다 (화면 미사용, 계약 유지용) |
 | `positives` / `negatives` | `label` = 모델이 만든 요인 문장, `feature` = 피처 키(한글, features.json 기준) |
-| `value` | 점수표에 SHAP 값이 없어 **순위용 임시 값** ±0.03/0.02/0.01. 점수표에 값이 생기면 자동으로 실제 SHAP 값 사용 |
+| `value` | 점수표의 SHAP 값 (자리별 SHAP 평균). 반올림으로 0 이 된 요인은 뺀다. SHAP 값이 없는 예전 점수표면 순위용 임시 값 ±0.03/0.02/0.01 |
+
+`survivalProb` 는 2026-10-31 프론트 계약에서 빠져 응답에 없다 (점수표에 확률이 없음).
 
 ### `GET /health`
 `{ status: 'ok', llm: boolean, scores: string | null }` — `scores` 는 점수표 모델 버전, `null` 이면 더미 점수

@@ -99,9 +99,6 @@ def predict_survival(dong: str, category: str, franchise: bool = False):
         "dong": dong,
         "category": category,
         "score": score,
-        # 점수표에는 확률이 없다 (모델 담당: 원래 확률은 표시용이 아님). 화면에 쓰이지 않는 필드라 계약 유지용으로
-        # 점수를 0~1 로 옮겨 둔다 → 확률이 아니다. 프론트와 계약에서 이 필드를 빼는 것을 협의할 것
-        "survivalProb": round(score / 100, 3),
         "diffFromAvg": round(score - category_average[(category, franchise)], 1),
         "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
         "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
@@ -113,7 +110,6 @@ def dummy_prediction(dong: str, category: str):
         "dong": dong,
         "category": category,
         "score": 68,
-        "survivalProb": 0.68,
         "diffFromAvg": 5,
         "positives": [
             {"feature": "최근접역거리", "label": "역 접근성 우수 (더미)", "value": 0.12}

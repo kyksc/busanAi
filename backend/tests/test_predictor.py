@@ -15,7 +15,7 @@ def assert_frontend_contract(p):
     # frontend/src/api/validate.ts 의 parsePrediction 이 검사하는 것과 같은 조건
     for key in ("dong", "category"):
         assert isinstance(p[key], str)
-    for key in ("score", "survivalProb", "diffFromAvg"):
+    for key in ("score", "diffFromAvg"):
         assert isinstance(p[key], (int, float))
     factors = p["positives"] + p["negatives"]
     for f in factors:
@@ -28,7 +28,7 @@ def test_real_row():
     p = predictor.predict_survival("전포1동", "카페")
     assert_frontend_contract(p)
     assert p["score"] == 8.7
-    assert p["survivalProb"] == 0.087
+    assert "survivalProb" not in p  # 프론트 계약에서 빠짐
     assert p["positives"][0]["label"] == "동네 카페 수 1년 새 +0.0% (하위 36%)"
     assert [f["feature"] for f in p["negatives"]] == ["반경300m_동종업종수", "30-40대비율", "20대비율"]
 

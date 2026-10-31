@@ -1,7 +1,7 @@
 import llm
 from llm import AnalyzedInput
 
-PREDICT_KEYS = {"dong", "category", "score", "survivalProb", "diffFromAvg", "positives", "negatives"}
+PREDICT_KEYS = {"dong", "category", "score", "diffFromAvg", "positives", "negatives"}
 
 
 def chat(api, message, history=None):
@@ -33,7 +33,7 @@ def test_answer_prompt_hides_fake_fields(api, gemini):
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), "좋아요."]
     chat(api, "전포1동 카페")
     answer_prompt = gemini.calls[1]["contents"]
-    assert "survivalProb" not in answer_prompt and "0.087" not in answer_prompt  # 확률 아닌 값은 LLM 에 주지 않음
+    assert '"value"' not in answer_prompt  # SHAP 값은 LLM 에 주지 않음
     assert "반경 300m 안 카페 110곳" in answer_prompt
 
 
