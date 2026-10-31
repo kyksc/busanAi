@@ -49,7 +49,6 @@ export function parsePrediction(v: unknown, path = 'prediction'): PredictRespons
     dong: str(v, 'dong', path),
     category: str(v, 'category', path),
     score: num(v, 'score', path),
-    survivalProb: num(v, 'survivalProb', path),
     diffFromAvg: num(v, 'diffFromAvg', path),
     positives: factors(v, 'positives', path),
     negatives: factors(v, 'negatives', path),

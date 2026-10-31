@@ -4,18 +4,18 @@ import type { ChatRequest, ChatResponse, PredictResponse, ShapFactor } from '../
 // PRD F3 흐름을 흉내 낸다: 질문에서 {동, 업종}을 골라내고, 빠지면 되묻고, 범위 밖이면 안내한다.
 // 점수와 요인은 동네별 가짜 프로필로 계산한 값이다. 실제 데이터·모델과 무관하다.
 
-type Category = '카페' | '편의점' | '미용실' | '치킨전문점'
+type Category = '카페' | '편의점' | '미용실' | '치킨'
 
 // ── 업종 ───────────────────────────────────────────────
 const CATEGORY_WORDS: Record<Category, string[]> = {
   카페: ['카페', '커피', '디저트'],
   편의점: ['편의점', 'CU', 'GS25', '세븐일레븐', '이마트24'],
   미용실: ['미용실', '헤어', '미용'],
-  치킨전문점: ['치킨', '통닭'],
+  치킨: ['치킨', '통닭'],
 }
 const OTHER_CATEGORIES = ['식당', '음식점', '빵집', '베이커리', '술집', '호프', '분식', '피자', '네일', '약국', '학원', '헬스']
-const CATEGORY_AVG: Record<Category, number> = { 카페: 61, 편의점: 66, 미용실: 63, 치킨전문점: 58 } // 부산 업종 평균 점수(가짜)
-const CATEGORY_BASE: Record<Category, number> = { 카페: 25, 편의점: 8, 미용실: 12, 치킨전문점: 7 } // 반경 300m 동종 점포 수 기준
+const CATEGORY_AVG: Record<Category, number> = { 카페: 61, 편의점: 66, 미용실: 63, 치킨: 58 } // 부산 업종 평균 점수(가짜)
+const CATEGORY_BASE: Record<Category, number> = { 카페: 25, 편의점: 8, 미용실: 12, 치킨: 7 } // 반경 300m 동종 점포 수 기준
 
 // ── 동네 프로필 (가짜) ──────────────────────────────────
 interface Profile {
@@ -35,8 +35,8 @@ const P = (
   flow: number,
   homes: number,
   infra: number,
-  [카페, 편의점, 미용실, 치킨전문점]: number[],
-): Profile => ({ dong, station, age20, flow, homes, infra, rivals: { 카페, 편의점, 미용실, 치킨전문점 } })
+  [카페, 편의점, 미용실, 치킨]: number[],
+): Profile => ({ dong, station, age20, flow, homes, infra, rivals: { 카페, 편의점, 미용실, 치킨 } })
 
 const PROFILES: Profile[] = [
   P('전포동', ['전포역', 280], 12, 10, 0.45, 26, [42, 9, 14, 6]),
@@ -97,7 +97,7 @@ const WEIGHTS: Record<Category, number[]> = {
   카페: [1, 1, 1.2, 1, 0.4, 0.2],
   편의점: [0.6, 0.3, 1.4, 0.8, 1, 0.6],
   미용실: [0.4, 0.6, 1, 0.4, 1.2, 0.5],
-  치킨전문점: [0.2, 0.9, 1.1, 0.5, 1.2, 0.2],
+  치킨: [0.2, 0.9, 1.1, 0.5, 1.2, 0.2],
 }
 const clamp = (v: number) => Math.max(-1, Math.min(1, v))
 
@@ -153,7 +153,6 @@ function predict(dong: string, category: Category): PredictResponse {
     dong,
     category,
     score,
-    survivalProb: Math.round((0.25 + (score / 100) * 0.7) * 100) / 100,
     diffFromAvg: score - avg,
     // API 약속: 유리·불리 각각 최대 3개, 영향이 큰 순
     positives: all.filter((f) => f.value > 0).sort((a, b) => b.value - a.value).slice(0, 3),
@@ -170,7 +169,7 @@ function josa(word: string, pair: '을를') {
 }
 
 const EXAMPLE = '예: "전포동에 카페 열면 어때?"'
-const CATEGORIES_TEXT = '카페·편의점·미용실·치킨전문점'
+const CATEGORIES_TEXT = '카페·편의점·미용실·치킨'
 
 function answer(message: string, history: ChatRequest['history']): ChatResponse {
   const has = (words: string[]) => words.some((w) => message.includes(w))

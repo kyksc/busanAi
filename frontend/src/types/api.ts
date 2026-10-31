@@ -13,7 +13,6 @@ export interface PredictResponse {
   dong: string
   category: string
   score: number // 0~100
-  survivalProb: number // 0~1
   diffFromAvg: number // 업종 평균 대비 점수 차
   positives: ShapFactor[] // 최대 3개
   negatives: ShapFactor[] // 최대 3개
