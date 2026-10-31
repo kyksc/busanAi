@@ -1,0 +1,30 @@
+# 통합 실험 폴더 (프론트 + 백엔드 + 최신 모델)
+
+feature/frontend-ui + feature/llm-chat + feature/model-training 을 합친 뒤, 백엔드가 데이터팀 J_best 모델을 실제로 부르도록 바꾼 것.
+원본 저장소(feature/data-pipeline, C:/busanAi)의 scripts/·data/를 BUSANAI_DATA_ROOT로 읽는다.
+
+## 바뀐 점
+- backend/predictor.py (새): (동, 업종, 브랜드) -> 프론트 PredictResponse. J_best 32개 피처, 격자 평균 SHAP 이유.
+- backend/build_service_ref.py (새): 부산 192개 동 x 4업종 점수 기준표 -> service_ref.json (3분)
+- backend/main.py: 하드코딩 제거. /chat 이 모델을 호출, /predict /brands /dongs 추가. history 받음. 키가 없으면 규칙 기반 분석.
+- 업종 이름은 모델 기준 4개(카페, 치킨, 편의점, 미용실). "치킨전문점" 등은 별칭으로 흡수.
+- 프론트는 코드 변경 없음(응답 계약 그대로). frontend/.env 에 VITE_USE_MOCK=false.
+
+## 2026-10-14 추가: 서빙 두 모드
+- **점포 지정 모드(주력, 기존 점포 진단)** `POST /predict/store` {category, lat, lon, tenure_years, area?, brand?, store_id?}: 점포 한 곳의 좌표·영업연수·면적으로 1회 추론. 점수 = 같은 업종 기존 점포(2024-12 연결 점포) 폐업 확률 분포에서 더 위험한 점포의 비율 (`store_ref.json`, `build_store_ref.py`). 행정동은 좌표로 정해진다. 이유에는 영업연수·면적도 나온다.
+- **동 탐색 모드(보조)** `POST /predict`, `/chat`: 법정동("대연동")이 여러 행정동이면 행정동별 점수를 `byAdminDong`으로 주고 대표(점포 가장 많은) 행정동의 이유를 보여 준다. 기준표는 행정동 206곳 기준(`service_ref.json`, `build_service_ref.py`).
+- 이유 표시에서 동점포증감률·업종점포증감률(추세)은 뺐다. 모델에서 가게 수 감소가 생존 쪽으로 읽혀 직관과 반대이기 때문이다 (모델 입력에는 그대로 있다).
+- 검증: 브랜드 연결 없는 점포 150개에서 점포 지정 경로 예측과 학습 파일 예측의 상관 0.949 (평균 절대 차이 0.014). 브랜드가 있는 점포는 브랜드 이름을 주어야 같아진다.
+- 한계: 점수 기준표는 서비스 모델이 학습에 쓴 점포를 예측한 분포라 약간 좁다. 영업연수를 바꾸면 점수가 단조롭지 않게 움직인다(예: 0년 85, 3년 82, 10년 88). 점포 검색(상가업소번호 선택)과 주소→좌표 변환은 아직 없다.
+
+## 실행
+1. python build_service_ref.py   (backend/, 처음 한 번)
+2. uvicorn main:app --port 8000  (backend/, 시작에 30초)
+3. npm run dev                   (frontend/, /api -> 8000 프록시)
+필요 패키지: fastapi, uvicorn, python-dotenv, xgboost, pandas, scikit-learn (+ 키가 있으면 google-genai)
+
+## 알려진 한계
+- 점수는 같은 업종의 부산 동 사이 백분위(높을수록 안전). 브랜드를 고르면 같은 브랜드끼리 비교(48개 동 표본, 첫 요청 7초).
+- survivalProb 는 보정되지 않은 확률이라 화면에 쓰지 않는다. diffFromAvg 는 점수 - 50 (백분위라 평균이 50).
+- 이유 목록에서 업종경기·구·행정동명·면적은 뺐다. 추세 피처(동 가게 수 감소가 생존 쪽으로 나오는 등)는 모델이 배운 방향 그대로라 해석에 주의.
+- 서버가 데이터팀 저장소 경로에 의존한다. 배포하려면 필요한 파일만 model/ 로 옮겨야 한다.
