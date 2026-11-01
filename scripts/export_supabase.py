@@ -79,7 +79,10 @@ def population():
                 "households": hh["households"] if hh else None,
                 "single_household_ratio": round(hh["single"] / hh["households"], 4) if hh and hh["households"] else None,
             })
-    write(pd.DataFrame(out), "dong_population")
+    df = pd.DataFrame(out)
+    # 2020·2021은 세대수가 없어 결측이 섞이면 pandas가 실수로 바꿔 "2437.0"으로 내보낸다. Supabase int 열에 들어가도록 결측 허용 정수형으로 둔다
+    df[["population", "households"]] = df[["population", "households"]].astype("Int64")
+    write(df, "dong_population")
 
 
 def stations_and_ridership():
