@@ -9,6 +9,8 @@ const MAX_ITEMS = 50 // 이보다 많아지면 가장 오래된 것부터 지운
 let owner: string | null = null
 const key = () => `${LEGACY_KEY}:${owner ?? 'guest'}`
 
+export const historyOwner = () => owner
+
 // 로그인 상태가 바뀔 때 AuthProvider가 부른다. 처음 로그인한 계정은 로그인 전 공용 이력을 이어받는다
 export function setHistoryOwner(userId: string | null) {
   owner = userId

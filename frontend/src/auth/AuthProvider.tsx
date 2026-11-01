@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { clearChatSession } from '../lib/chatSession'
 import { setHistoryOwner } from '../lib/history'
 import { supabase } from '../lib/supabase'
 import { AuthContext, type AuthActions, type AuthState } from './auth'
@@ -21,7 +22,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supabase) return
     // 첫 이벤트(INITIAL_SESSION)에 저장된 세션 확인 결과가 온다
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      // 로그아웃하면 대화를 지운다. 키가 계정별이라 주인을 바꾸기 전에 불러야 한다
+      if (event === 'SIGNED_OUT') clearChatSession()
       setHistoryOwner(session?.user.id ?? null)
       setState((s) => ({ ...s, loading: false, session, user: session?.user ?? null }))
     })

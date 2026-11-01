@@ -1,9 +1,10 @@
 import { AnimatePresence } from 'motion/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { chat } from '../../api/client'
+import { loadChatSession, saveChatSession } from '../../lib/chatSession'
 import { addHistory } from '../../lib/history'
 import type { ChatMessage } from '../../types/api'
-import ChatGarden, { MAX_PLANTS } from './ChatGarden'
+import ChatGarden, { MAX_PLANTS, type GardenPlant } from './ChatGarden'
 import InputBar from './InputBar'
 import MessageList, { type AssistantReply, type Message } from './MessageList'
 
@@ -20,9 +21,13 @@ function toHistory(messages: Message[]): ChatMessage[] {
 }
 
 export default function ChatContainer() {
-  const [messages, setMessages] = useState<Message[]>([])
+  // 결과 페이지에 다녀와도 이어지도록 저장해 둔 대화에서 시작한다
+  const [saved] = useState(loadChatSession)
+  const [messages, setMessages] = useState<Message[]>(saved.messages)
   // 왼쪽 정원의 식물들. id는 그 식물을 심은 질문에 대한 답변 메시지 id
-  const [plants, setPlants] = useState<{ id: string; bloom: boolean }[]>([])
+  const [plants, setPlants] = useState<GardenPlant[]>(saved.plants)
+
+  useEffect(() => saveChatSession({ messages, plants }), [messages, plants])
 
   const updateReply = (id: string, patch: AssistantReply) =>
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)))

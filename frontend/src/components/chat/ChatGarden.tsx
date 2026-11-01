@@ -10,6 +10,12 @@ import { K, T } from './motion'
 
 export const MAX_PLANTS = 7
 
+export interface GardenPlant {
+  id: string
+  bloom: boolean
+  restored?: boolean // 저장된 대화에서 되살린 식물. 다시 자라지 않고 다 큰 모습으로 시작한다
+}
+
 const GROW = T.expandAt * K // 씨앗부터 꽃봉오리까지 걸리는 시간(초)
 const GROUND = 320 // 땅 높이 (viewBox 0 0 240 340 기준)
 const STEM_MAX = 230 // 가장 큰 식물의 줄기 길이
@@ -162,8 +168,9 @@ function bezier([a, b, c, d]: [Pt, Pt, Pt, Pt], t: number): Pt {
 
 const LEAF = 'M0 0 C 12 -14, 34 -14, 46 0 C 34 10, 12 10, 0 0 Z'
 
-function Plant({ slot, flower, bloom }: { slot: number; flower: Flower; bloom: boolean }) {
-  const reduce = useReducedMotion()
+function Plant({ slot, flower, bloom, restored }: { slot: number; flower: Flower; bloom: boolean; restored?: boolean }) {
+  const reducedMotion = useReducedMotion()
+  const reduce = reducedMotion || restored
   const { x, h, sway } = SLOTS[slot]
   const len = STEM_MAX * h
   const curves = stemCurves(x, len, 6 * sway)
@@ -254,7 +261,7 @@ function Plant({ slot, flower, bloom }: { slot: number; flower: Flower; bloom: b
 }
 
 interface Props {
-  plants: { id: string; bloom: boolean }[] // 심은 순서대로, 최대 MAX_PLANTS
+  plants: GardenPlant[] // 심은 순서대로, 최대 MAX_PLANTS
 }
 
 export default function ChatGarden({ plants }: Props) {
@@ -278,12 +285,12 @@ export default function ChatGarden({ plants }: Props) {
           ry={9}
           fill={GARDEN.clay}
           fillOpacity={0.35}
-          initial={{ rx: 0 }}
+          initial={{ rx: plants[0]?.restored ? 40 + plants.length * 12 : 0 }}
           animate={{ rx: 40 + plants.length * 12 }}
           transition={reduce ? { duration: 0 } : { duration: 0.6, ease: EASE }}
         />
         {plants.map((p, i) => (
-          <Plant key={p.id} slot={i} flower={FLOWERS[i]} bloom={p.bloom} />
+          <Plant key={p.id} slot={i} flower={FLOWERS[i]} bloom={p.bloom} restored={p.restored} />
         ))}
       </svg>
 

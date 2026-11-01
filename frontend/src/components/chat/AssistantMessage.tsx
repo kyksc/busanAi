@@ -19,15 +19,15 @@ interface Props {
 }
 
 export default function AssistantMessage({ reply, onReveal }: Props) {
-  const [reduced] = useState(prefersReducedMotion)
-  const [timeUp, setTimeUp] = useState(reduced) // 최소 연출 시간(T.expandAt)이 지났는가
+  const [instant] = useState(() => reply.restored === true || prefersReducedMotion()) // 연출 없이 바로 보여 줄 답변인가
+  const [timeUp, setTimeUp] = useState(instant) // 최소 연출 시간(T.expandAt)이 지났는가
   const [morphed, setMorphed] = useState(false) // 막대 → 카드 전환이 끝났는가
   const [caption, setCaption] = useState(0)
   const [counting, setCounting] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
 
   const arrived = reply.status !== 'pending'
-  const phase: Phase = !(timeUp && arrived) ? 'thinking' : reduced || morphed ? 'done' : 'expanding'
+  const phase: Phase = !(timeUp && arrived) ? 'thinking' : instant || morphed ? 'done' : 'expanding'
   const expanded = phase !== 'thinking'
   const { prediction } = reply
 
@@ -40,25 +40,25 @@ export default function AssistantMessage({ reply, onReveal }: Props) {
     if (expanded) onRevealRef.current?.()
   }, [expanded])
 
-  const score = useCountUp(prediction?.score ?? 0, ms(T.count), counting, reduced)
+  const score = useCountUp(prediction?.score ?? 0, ms(T.count), counting, instant)
 
   // 캡션 교체와 최소 연출 시간 타이머
   useEffect(() => {
-    if (reduced) return
+    if (instant) return
     const ids = [
       setTimeout(() => setCaption(1), ms(T.caption2)),
       setTimeout(() => setCaption(2), ms(T.caption3)),
       setTimeout(() => setTimeUp(true), ms(T.expandAt)),
     ]
     return () => ids.forEach(clearTimeout)
-  }, [reduced])
+  }, [instant])
 
   // 펼침 시작 후 내용이 나타나는 시점에 카운트업 시작
   useEffect(() => {
-    if (!expanded || reduced) return
+    if (!expanded || instant) return
     const id = setTimeout(() => setCounting(true), ms(T.contentDelay))
     return () => clearTimeout(id)
-  }, [expanded, reduced])
+  }, [expanded, instant])
 
   // 막대 → 카드 모프. React가 is-card 클래스를 붙인 직후, 페인트 전에 실행된다.
   useLayoutEffect(() => {
@@ -104,8 +104,9 @@ export default function AssistantMessage({ reply, onReveal }: Props) {
     <motion.div
       className="assistant w-full max-w-[560px]"
       data-phase={phase}
+      data-restored={reply.restored || undefined}
       style={{ '--k': K } as MotionStyle}
-      initial={{ opacity: 0, y: 6 }}
+      initial={reply.restored ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: EASE }}
     >

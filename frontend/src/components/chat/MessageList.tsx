@@ -11,6 +11,7 @@ export interface AssistantReply {
   prediction?: PredictResponse // 예측 의도일 때만
   historyId?: string // 이력에 저장된 id → 결과 페이지 링크
   error?: string
+  restored?: boolean // 저장된 대화에서 되살린 답변. 연출 없이 바로 카드로 보여 준다
 }
 
 export type Message =
@@ -24,10 +25,13 @@ interface Props {
 
 export default function MessageList({ messages, onReveal }: Props) {
   const endRef = useRef<HTMLDivElement>(null)
+  const entered = useRef(false)
 
   // 새 메시지(질문 + 막대)가 붙을 때 맨 아래로. 카드 펼침 후 스크롤은 AssistantMessage가 따로 한 번 한다.
+  // 화면에 들어온 직후(저장된 대화 복원)에는 흘러내리는 연출 없이 바로 맨 아래를 보여 준다
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    endRef.current?.scrollIntoView({ behavior: entered.current ? 'smooth' : 'auto', block: 'end' })
+    entered.current = true
   }, [messages.length])
 
   return (

@@ -142,6 +142,13 @@
   .plant-label { animation: none; }
 }
 
+/* 저장된 대화에서 되살린 답변은 처음부터 완성된 카드로 보인다 */
+.assistant[data-restored] *,
+.assistant[data-restored] *::before {
+  transition: none !important;
+  animation: none !important;
+}
+
 /* JS에서도 연출을 건너뛰지만, 혹시 남는 전환이 있으면 여기서 끈다 */
 @media (prefers-reduced-motion: reduce) {
   .assistant *,
