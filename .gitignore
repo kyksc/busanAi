@@ -29,10 +29,15 @@ dist/
 data/raw/*
 data/interim/*
 data/processed/*
+data/interim_q/
+data/processed_q/
+data/interim_seoul/
+data/processed_seoul/
+data/service/
+scripts/catboost_info/
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
-!data/processed/sangga_labeled_202212_202312.csv
 
 # ─────────────────────────────────────────────
 # 모델 산출물 — .pkl 은 바이너리라 머지 불가. features.json 은 계약이므로 추적
@@ -55,3 +60,4 @@ model/*
 
 # 문서 백업본 — git 이력이 대신하므로 추적하지 않음
 docs/*.backup-*.md
+data/backup_labels_v1/

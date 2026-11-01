@@ -1,0 +1,6 @@
+numpy
+scipy
+pyproj
+pandas
+pyarrow
+openpyxl
