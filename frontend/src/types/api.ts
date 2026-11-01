@@ -1,0 +1,38 @@
+// 백엔드(FastAPI)와의 응답 계약. PRD 5장 F1~F3 기준 초안이며,
+// 필드가 바뀌면 C(백엔드) 담당과 함께 이 파일을 먼저 고친다.
+
+/** SHAP 기여도 요인 1개 (F2) */
+export interface ShapFactor {
+  feature: string // 피처 키 (model/features.json 기준)
+  label: string // 사람이 읽는 설명. 예: "역 접근성 (서면역 280m)"
+  value: number // SHAP 값. 양수 = 생존에 유리
+}
+
+/** POST /predict 응답 (F1 + F2) */
+export interface PredictResponse {
+  dong: string
+  category: string
+  score: number // 0~100
+  diffFromAvg: number // 업종 평균 대비 점수 차
+  positives: ShapFactor[] // 최대 3개
+  negatives: ShapFactor[] // 최대 3개
+}
+
+export type Role = 'user' | 'assistant'
+
+export interface ChatMessage {
+  role: Role
+  content: string
+}
+
+/** POST /chat 요청 — 대화 이력은 최근 3턴만 보낸다 (F3) */
+export interface ChatRequest {
+  message: string
+  history: ChatMessage[]
+}
+
+/** POST /chat 응답. 예측 의도일 때만 prediction 이 채워진다 */
+export interface ChatResponse {
+  reply: string
+  prediction?: PredictResponse
+}
