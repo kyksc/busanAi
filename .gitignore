@@ -56,4 +56,6 @@ model/*
 # 문서 백업본 — git 이력이 대신하므로 추적하지 않음
 docs/*.backup-*.md
 
-.tuning/
+tuning/
+auto_tuning_report.md
+
