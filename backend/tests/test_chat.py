@@ -55,13 +55,25 @@ def test_franchise_slot(api, gemini):
 def test_compare(api, gemini):
     gemini.responses = [
         AnalyzedInput(intent="compare", dongs=["전포1동", "부전2동"], category="카페"),
-        RuntimeError("main down"), RuntimeError("main down"), RuntimeError("main down"),
+        *[RuntimeError("main down")] * 3, *[RuntimeError("lite down")] * 3,
     ]
     body = chat(api, "전포1동이랑 부전2동 카페 비교해줘").json()
     assert body["intent"] == "compare"
     assert [p["dong"] for p in body["comparison"]] == ["전포1동", "부전2동"]
     assert "prediction" not in body
     assert body["reply"].startswith("카페 기준 비교 결과: 부전2동 91.3점, 전포1동 8.7점")
+
+
+def test_answer_falls_back_to_lite_when_main_is_down(api, gemini):
+    from google.genai import errors
+    overloaded = errors.ServerError(503, {"error": {"code": 503, "message": "overloaded", "status": "UNAVAILABLE"}})
+    gemini.responses = [
+        AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"),
+        overloaded, overloaded, overloaded,
+        "전포1동 카페는 8.7점이에요.",
+    ]
+    assert chat(api, "전포1동 카페").json()["reply"] == "전포1동 카페는 8.7점이에요."
+    assert [c["model"] for c in gemini.calls] == ["fake-lite"] + ["fake-main"] * 3 + ["fake-lite"]
 
 
 def test_compare_answer_may_use_score_gap(api, gemini):

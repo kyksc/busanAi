@@ -179,6 +179,10 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
     {json.dumps(tool_result, ensure_ascii=False)}
     """
     reply = _generate(main_model_name, prompt)
+    if not reply and lite_model_name and lite_model_name != main_model_name:
+        # Flash 는 가끔 503 UNAVAILABLE(과부하)이 연달아 온다 (2026-10-31 시험 중 확인). 템플릿보다 Flash-Lite 답변이 낫다
+        print(f"⚠️ 답변 모델({main_model_name}) 실패 → {lite_model_name} 로 답변")
+        reply = _generate(lite_model_name, prompt)
     if not reply:
         return None
     if not numbers_grounded(reply, tool_result):

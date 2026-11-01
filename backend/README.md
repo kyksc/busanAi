@@ -16,7 +16,7 @@ backend/
   main.py            FastAPI 앱, /chat · /predict · /health, 의도별 분기·슬롯 검증·되묻기
   auth.py            Supabase 로그인 토큰 검증 (/chat · /predict 에 적용)
   sql/               Supabase SQL Editor 에서 한 번 실행하는 표 정의 (analysis_history)
-  llm.py             Gemini 호출(재시도 2회, 429 즉시 포기), 의도·슬롯 추출, 답변 생성 + 숫자 환각 검사
+  llm.py             Gemini 호출(재시도 2회, 429 즉시 포기, 답변 모델 실패 시 Flash-Lite 로 답변), 의도·슬롯 추출, 답변 생성 + 숫자 환각 검사
   normalize.py       업종 동의어 → 4개 업종, 동 이름 → 행정동 확정
   predictor.py       model/area_scores.json(모델 담당 v3 점수표) 로드 → PredictResponse 로 변환 (파일 없으면 더미)
   data/busan_dongs.json      부산 행정동 206개 조회표 (scripts/build_dong_table.py 로 생성)
