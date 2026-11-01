@@ -1,0 +1,21 @@
+# 모델(B) 작업용 패키지. Python 3.11 기준
+#   Mac:     python3.11 -m venv .venv && source .venv/bin/activate
+#   Windows: py -3.11 -m venv .venv  && .venv\Scripts\activate
+#   공통:    pip install -r requirements-model.txt
+# PR #1(feature/data-pipeline) 머지 후에는 아래 "데이터" 줄을 지우고 `-r requirements.txt`로 대체한다.
+#
+# Mac 주의: xgboost는 libomp가 필요하다 (`brew install libomp`). 설치가 안 되면 model/CLAUDE.md "환경" 참고
+
+# 데이터
+pandas==3.0.6
+pyarrow==25.0.1
+numpy==2.4.6
+
+# 모델
+scikit-learn==1.9.1
+xgboost==3.2.0
+shap==0.51.0
+
+# 분석
+matplotlib==3.11.2
+jupyter==1.1.1
