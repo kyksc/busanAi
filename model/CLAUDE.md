@@ -102,6 +102,7 @@
   - `업종경기_*`는 문장을 두지 않아 요인에서 빠진다 (전국 업종 지수라 같은 업종이면 어느 동이든 같은 값)
 
 - 38업종 T_tuned_all (2026-10-31): `notebooks/17_save_model.ipynb`가 `versions/T_tuned_all` 데이터로 `model/t_tuned_all/`에 저장 (val 0.6688, 데이터팀 모델과 같음). 동 점수표는 11번을 `AREA_MODEL=model/t_tuned_all`로 실행. 서빙 모델 교체(`model/` 기본값)는 팀 결정 후
+- 서빙 모델 교체 (2026-11-01): 팀 결정(서비스도 38업종)에 따라 `model/` 기본값을 T_tuned_all로 바꿈 (`model/t_tuned_all/`의 json·모델을 복사). 이전 v3 파일은 `model/v3/`에 보관. 백엔드(`feature/backend`)는 `model/area_scores.json`을 읽으므로 코드 수정 없이 38업종 점수. 10번 노트북(v3 저장)은 `model/`에 쓰므로 다시 실행하면 덮어씀
 - 동 × 업종 점수표 `model/area_scores.json` (`notebooks/11_area_scores.ipynb`): 백엔드가 동 이름만 받을 때 쓴다. 점수는 같은 업종·같은 프랜차이즈 설정 안 동 백분위. 방식 확정은 팀 결정 대기
 
 ## 환경
