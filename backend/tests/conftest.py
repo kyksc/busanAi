@@ -1,0 +1,61 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+# backend/ 를 import 경로에 추가 (uvicorn 을 backend/ 에서 실행하는 것과 동일한 구조)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import llm  # noqa: E402
+
+SAMPLE_SCORES = Path(__file__).resolve().parent / "fixtures" / "area_scores_sample.json"
+
+
+class FakeResponse:
+    def __init__(self, value):
+        self.parsed = value if not isinstance(value, str) else None
+        self.text = value if isinstance(value, str) else value.model_dump_json()
+
+
+class FakeModels:
+    """실제 Gemini 대신 미리 넣어 둔 응답을 순서대로 돌려준다. 예외를 넣으면 그 호출은 실패한다."""
+
+    def __init__(self):
+        self.responses = []
+        self.calls = []
+
+    def generate_content(self, model, contents, config):
+        self.calls.append({"model": model, "contents": contents})
+        value = self.responses.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return FakeResponse(value)
+
+
+class FakeClient:
+    def __init__(self):
+        self.models = FakeModels()
+
+
+@pytest.fixture
+def gemini(monkeypatch):
+    fake = FakeClient()
+    monkeypatch.setattr(llm, "client", fake)
+    monkeypatch.setattr(llm, "lite_model_name", "fake-lite")
+    monkeypatch.setattr(llm, "main_model_name", "fake-main")
+    return fake.models
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """점수표는 tests/fixtures 의 작은 샘플을 쓴다 (실제 model/area_scores.json 과 같은 형식).
+    로그인 검증은 끈 상태로 시작한다 (로컬 .env 에 Supabase 값이 있어도 테스트 결과가 같도록). 켜는 테스트는 test_auth.py"""
+    from fastapi.testclient import TestClient
+    import auth
+    import main
+    import predictor
+
+    monkeypatch.setattr(predictor, "AREA_SCORES_PATH", SAMPLE_SCORES)
+    monkeypatch.setattr(auth, "SUPABASE_URL", None)
+    with TestClient(main.app) as client:
+        yield client
