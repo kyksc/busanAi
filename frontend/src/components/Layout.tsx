@@ -8,6 +8,7 @@ const NAV = [
   { to: '/chat', label: '채팅' },
   { to: '/history', label: '이력' },
   { to: '/compare', label: '비교' },
+  { to: '/population', label: '유동인구' },
 ]
 
 // 헤더 오른쪽 계정 표시: 로그인했으면 이메일 + 로그아웃, 아니면 로그인 링크

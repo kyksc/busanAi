@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { geocodeDong, loadKakaoMaps, searchPlacesNear, type KakaoMap, type KakaoPlace } from '../lib/kakaoMaps'
 import { EASE } from '../lib/transitions'
 import type { PredictResponse } from '../types/api'
+import MapZoom from './MapZoom'
 
 // 부산시청 — 동 위치를 못 찾았을 때의 기본 중심
 const BUSAN = { lat: 35.1796, lng: 129.0756 }
@@ -118,26 +119,7 @@ export default function MapPanel({ prediction, className = '' }: { prediction: P
     <section className={`relative ${className}`} aria-label={`${dong} 주변 ${category} 지도`}>
       <div ref={boxRef} className="map-feather absolute inset-0" />
 
-      {/* 확대·축소: 카카오 기본 컨트롤은 가장자리에 붙어 흐려지므로 안쪽에 직접 둔다 */}
-      <div className="absolute top-7 right-7 z-10 flex flex-col overflow-hidden rounded-full border border-line bg-garden-cream/90 shadow-[0_8px_24px_-12px_rgba(14,52,41,.35)] backdrop-blur-md">
-        {[
-          { label: '확대', text: '+', delta: -1 },
-          { label: '축소', text: '−', delta: 1 },
-        ].map((b) => (
-          <button
-            key={b.label}
-            type="button"
-            aria-label={`지도 ${b.label}`}
-            onClick={() => {
-              const map = mapRef.current
-              if (map) map.setLevel(map.getLevel() + b.delta, { animate: true })
-            }}
-            className="size-9 font-dm-mono text-[16px] leading-none text-fg transition-colors first:border-b first:border-line hover:bg-garden-deep hover:text-garden-cream"
-          >
-            {b.text}
-          </button>
-        ))}
-      </div>
+      <MapZoom mapRef={mapRef} />
 
       {/* 왼쪽 위: 무엇을 보고 있는지 + 범례 */}
       <div className="pointer-events-none absolute top-7 left-7 z-10 max-w-[calc(100%-7rem)] rounded-2xl border border-line bg-garden-cream/90 px-4 py-3 shadow-[0_8px_24px_-12px_rgba(14,52,41,.35)] backdrop-blur-md">

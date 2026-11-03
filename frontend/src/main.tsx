@@ -34,6 +34,7 @@ const router = createBrowserRouter([
               { path: '/chat', lazy: page(() => import('./pages/ChatPage')) },
               { path: '/history', lazy: page(() => import('./pages/HistoryPage')) },
               { path: '/compare', lazy: page(() => import('./pages/ComparePage')) },
+              { path: '/population', lazy: page(() => import('./pages/PopulationPage')) },
               { path: '/result/:id', lazy: page(() => import('./pages/ResultPage')) },
             ],
           },
