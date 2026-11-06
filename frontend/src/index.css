@@ -291,6 +291,64 @@ html.garden-snap {
   .flow-dot { transition: none; }
 }
 
+/* 조건 선택 지도 (components/ScoreMap.tsx): 행정동 경계 SVG. 동 안은 점수 색, 경계선은 확대해도 같은 굵기 */
+.score-map { background: #faf7ef; }
+.score-map svg { cursor: grab; touch-action: none; user-select: none; }
+.score-map svg:active { cursor: grabbing; }
+.score-map-view { transform-origin: 0 0; }
+.score-map-view.is-animating { transition: transform .45s cubic-bezier(.22, 1, .36, 1); }
+
+.dong-shape {
+  stroke: #faf7ef;
+  stroke-width: 0.8px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: opacity .25s, fill .3s;
+}
+.dong-shape:hover { stroke: #0e3429; stroke-width: 1.4px; }
+.dong-shape.is-dim { opacity: .28; }
+
+.dong-selected {
+  fill: none;
+  stroke: #ed756c;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.dong-labels text {
+  font-family: var(--font-garden);
+  font-size: var(--label-size);
+  font-weight: 500;
+  fill: #0e3429;
+  paint-order: stroke;
+  stroke: #faf7ef;
+  stroke-width: var(--label-halo);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.dong-labels text.is-selected { font-weight: 700; }
+
+.score-map-tip {
+  position: absolute;
+  z-index: 20;
+  translate: -50% calc(-100% - 12px);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #0e3429;
+  color: #f5f0e4;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.score-map-tip b { font-weight: 600; margin-right: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .score-map-view.is-animating, .dong-shape { transition: none; }
+}
+
 /* 같은 업종 점포 핀: 꽃봉오리 같은 물방울. 아래 끝이 점포 위치다 (yAnchor: 1) */
 .map-pin {
   display: block;
