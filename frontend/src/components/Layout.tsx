@@ -21,7 +21,7 @@ export function AccountMenu() {
   if (!user) {
     if (pathname === '/login') return null
     return (
-      <Link to="/login" className="font-dm-mono text-[11px] tracking-[.06em] text-sub uppercase hover:text-fg">
+      <Link to="/login" className="font-dm-mono text-[12px] tracking-[.06em] text-sub uppercase hover:text-fg">
         로그인
       </Link>
     )
@@ -37,13 +37,13 @@ export function AccountMenu() {
 
   return (
     <div className="flex items-center gap-3">
-      <span className="hidden max-w-[180px] truncate font-dm-mono text-[10px] tracking-[.04em] text-sub md:inline" title={user.email}>
+      <span className="hidden max-w-[180px] truncate font-dm-mono text-[11px] tracking-[.04em] text-sub md:inline" title={user.email}>
         {user.email}
       </span>
       <button
         type="button"
         onClick={handleSignOut}
-        className="rounded-full border border-line px-3 py-1.5 font-dm-mono text-[11px] tracking-[.06em] text-sub uppercase transition-colors hover:border-garden-deep/40 hover:text-fg"
+        className="rounded-full border border-line px-3 py-1.5 font-dm-mono text-[12px] tracking-[.06em] text-sub uppercase transition-colors hover:border-garden-deep/40 hover:text-fg"
       >
         로그아웃
       </button>
@@ -69,11 +69,11 @@ export default function Layout() {
           <header className="sticky top-0 z-20 flex h-[65px] items-center justify-between border-b border-line bg-garden-cream/70 px-[6vw] backdrop-blur-xl md:px-[4vw]">
             {/* 홈 헤더와 같은 브랜드 표기 */}
             <Link to="/" aria-label="BIZU 홈" className="flex flex-col leading-none">
-              <span className="font-display text-[22px] font-bold">BIZU</span>
-              <span className="mt-1.5 font-dm-mono text-[8px] tracking-[.16em] uppercase opacity-70">BIS + YOU</span>
+              <span className="font-display text-[26px] font-bold">BIZU</span>
+              <span className="mt-1.5 font-dm-mono text-[9px] tracking-[.16em] uppercase opacity-70">BIS + YOU</span>
             </Link>
             <div className="flex items-center gap-6">
-              <span className="hidden font-dm-mono text-[10px] tracking-[.08em] text-sub uppercase lg:inline">
+              <span className="hidden font-dm-mono text-[11px] tracking-[.08em] text-sub uppercase lg:inline">
                 Busan business garden
               </span>
               <nav className="flex gap-1">
@@ -82,7 +82,7 @@ export default function Layout() {
                     key={n.to}
                     to={n.to}
                     className={({ isActive }) =>
-                      `relative isolate rounded-full px-3.5 py-1.5 font-dm-mono text-[12px] tracking-[.06em] transition-colors ${
+                      `relative isolate rounded-full px-3.5 py-1.5 font-dm-mono text-[14px] tracking-[.06em] transition-colors ${
                         isActive ? 'text-garden-cream' : 'text-sub hover:text-fg'
                       }`
                     }

@@ -73,6 +73,25 @@ FEATURE_TEXT = {
     '브랜드_부산점포수': {'label': '브랜드 부산 가맹점 수', 'fmt': lambda v, ind: f'브랜드 부산 가맹점 {v:,.0f}곳', 'rank': True},
     '브랜드_부산비중': {'label': '브랜드 부산 비중', 'fmt': lambda v, ind: f'브랜드 가맹점 중 부산 비중 {v:.1%}', 'rank': True},
     '브랜드_직영비율': {'label': '브랜드 직영 비율', 'fmt': lambda v, ind: f'브랜드 직영점 비율 {v:.1%}', 'rank': True},
+    # T_bc3h: 건물(건축물대장 표제부)·병원. 문장 없는 비용대비수요 4개는 면적·브랜드 입력으로 계산되는 값이라 요인에서 뺀다
+    '건물_연면적_log': {'label': '건물 연면적', 'fmt': lambda v, ind: f'건물 연면적 {np.expm1(v):,.0f}㎡', 'rank': True},
+    '건물_대지면적_log': {'label': '건물 대지면적', 'fmt': lambda v, ind: f'건물 대지면적 {np.expm1(v):,.0f}㎡', 'rank': True},
+    '건물_용적률': {'label': '건물 용적률', 'fmt': lambda v, ind: f'건물 용적률 {v:,.0f}%', 'rank': True},
+    '건물_지상층수': {'label': '건물 지상 층수', 'fmt': lambda v, ind: f'건물 지상 {v:.0f}층', 'rank': True},
+    '건물_지하층수': {'label': '건물 지하 층수', 'fmt': lambda v, ind: f'건물 지하 {v:.0f}층', 'rank': True},
+    '건물_승강기수': {'label': '건물 승강기 수', 'fmt': lambda v, ind: f'건물 승강기 {v:.0f}대', 'rank': True},
+    '건물_주차대수': {'label': '건물 주차 대수', 'fmt': lambda v, ind: f'건물 주차 {v:,.0f}대', 'rank': True},
+    '건물_세대수': {'label': '건물 세대·가구·호 수', 'fmt': lambda v, ind: f'건물 세대·가구·호 {v:,.0f}개', 'rank': True},
+    '건물_근생': {'label': '근린생활시설 건물', 'fmt': lambda v, ind: '근린생활시설 건물' if v >= 0.5 else '근린생활시설이 아닌 건물', 'rank': False},
+    '건물_주거용': {'label': '주거용 건물', 'fmt': lambda v, ind: '주거용 건물' if v >= 0.5 else '주거용이 아닌 건물', 'rank': False},
+    '건물_판매업무': {'label': '판매·업무시설 건물', 'fmt': lambda v, ind: '판매·업무시설 건물' if v >= 0.5 else '판매·업무시설이 아닌 건물', 'rank': False},
+    '건물_숙박위락': {'label': '숙박·위락시설 건물', 'fmt': lambda v, ind: '숙박·위락시설 건물' if v >= 0.5 else '숙박·위락시설이 아닌 건물', 'rank': False},
+    '건물_비철근': {'label': '건물 구조', 'fmt': lambda v, ind: '철근콘크리트 외 구조 건물' if v >= 0.5 else '철근콘크리트 구조 건물', 'rank': False},
+    '건물_필지내동수': {'label': '같은 필지 건물 수', 'fmt': lambda v, ind: f'같은 필지 건물 {v:.0f}동', 'rank': True},
+    '건물_연식': {'label': '건물 연식', 'fmt': lambda v, ind: f'건물 사용승인 후 {v:.0f}년', 'rank': True},
+    '최근접_종합병원거리': {'label': '종합병원 거리', 'fmt': lambda v, ind: f'가장 가까운 종합병원까지 {v:,.0f}m', 'rank': True, 'near': True},
+    '반경1km_병원병상수': {'label': '주변 병원 병상 수', 'fmt': lambda v, ind: f'반경 1km 안 병원 병상 {v:,.0f}개', 'rank': True},
+    '반경300m_의원수': {'label': '주변 의원 수', 'fmt': lambda v, ind: f'반경 300m 안 의원 {v:,.0f}곳', 'rank': True},
 }
 
 

@@ -1,16 +1,16 @@
 {
- "model_version": "T_tuned_all",
+ "model_version": "T_bc3h",
  "model_files": [
   "xgb_s0.json",
   "xgb_s1.json",
   "xgb_s2.json"
  ],
- "data_version": "T_tuned_all",
- "origin": "T_tuned 설정(model/t_tuned/features.json) 그대로, notebooks/17_save_model.ipynb",
+ "data_version": "T_bc3h",
+ "origin": "T_tuned 설정(model/t_tuned/features.json), 피처 61개, notebooks/17_save_model.ipynb",
  "train": {
   "years": "관측 2020~2022 → 생존 2021~2023",
-  "filter": "인허가_매칭 == 1",
-  "rows": 152339,
+  "filter": "인허가_매칭 == 1, 건물_상태 == 정상",
+  "rows": 146933,
   "params": {
    "max_depth": 6,
    "learning_rate": 0.015,
@@ -29,7 +29,7 @@
   "label": "1 = 폐업",
   "scale_pos_weight": null
  },
- "val_auc_2023": 0.6688,
+ "val_auc_2023": 0.6789,
  "features": [
   "업종",
   "구",
@@ -69,7 +69,29 @@
   "동종업종비중",
   "시설면적_업종내백분위",
   "영업연수_업종내백분위",
-  "동종업종수_업종내백분위"
+  "동종업종수_업종내백분위",
+  "건물_연면적_log",
+  "건물_대지면적_log",
+  "건물_용적률",
+  "건물_지상층수",
+  "건물_지하층수",
+  "건물_승강기수",
+  "건물_주차대수",
+  "건물_세대수",
+  "건물_근생",
+  "건물_주거용",
+  "건물_판매업무",
+  "건물_숙박위락",
+  "건물_비철근",
+  "건물_필지내동수",
+  "건물_연식",
+  "면적_대_업종중앙값",
+  "점포면적_건물비중",
+  "브랜드_예상매출_대_창업비용",
+  "브랜드_창업비용_대_매출",
+  "최근접_종합병원거리",
+  "반경1km_병원병상수",
+  "반경300m_의원수"
  ],
  "categorical": [
   "업종",
@@ -117736,7 +117758,9 @@
   "브랜드_창업비용",
   "브랜드_부산점포수",
   "브랜드_부산비중",
-  "브랜드_직영비율"
+  "브랜드_직영비율",
+  "브랜드_예상매출_대_창업비용",
+  "브랜드_창업비용_대_매출"
  ],
  "output": "모델 3개 predict 평균 = 폐업 확률. 생존 쪽 점수는 1 - 평균. 점수는 score_ref.json의 업종 내 백분위로 표시"
 }

@@ -16,7 +16,46 @@ interface Stage {
   word: string // 이탤릭 강조 단어
   body: string
   accent: string // 강조 단어 색 (Tailwind 클래스)
+  stat?: Stat // 오른쪽 아래 실제 통계 카드
 }
+
+interface Stat {
+  figure: string // 크게 보이는 숫자
+  text: string
+  source: string
+  href?: string
+}
+
+// 공식 통계는 발표 원문 기준. 새 발표가 나오면 숫자와 출처 연도를 같이 고친다
+const STATS: Stat[] = [
+  {
+    // 부산 38업종 전체 점포, 관측 2022-12 → 2023-12 폐업률 12.7% (data/processed T_bc3h train.parquet)
+    figure: '1 IN 8',
+    text: '부산 가게 8곳 중 1곳은 1년 안에 문을 닫습니다.',
+    source: 'BIZU 분석 · 부산 상가 7.6만 곳 (2022→2023)',
+  },
+  {
+    // 2023년 신생기업의 2024년 1년 생존율 63.9% (2026-10-22 발표, 잠정)
+    figure: '63.9%',
+    text: '전국 신생기업의 1년 생존율. 3곳 중 1곳은 첫해를 넘기지 못합니다.',
+    source: '국가데이터처 · 2025 기업생멸행정통계',
+    href: 'https://eiec.kdi.re.kr/policy/materialView.do?num=288411',
+  },
+  {
+    // 2024년 폐업 신고 1,008,282명, 사유 '사업 부진' 506,198명 (50.2%)
+    figure: '100만',
+    text: '2024년 폐업 신고 사업자 수. 집계 이래 처음 100만 명을 넘었고, 절반(50.2%)이 사업 부진 때문이었습니다.',
+    source: '국세청 · 국세통계 (2024)',
+    href: 'https://biz.sbs.co.kr/amp/article/20000244912',
+  },
+  {
+    // 2019년 신생기업의 5년 생존율 36.5% (2026-10-22 발표, 잠정)
+    figure: '36.5%',
+    text: '창업 5년 뒤에도 살아남는 기업의 비율. 준비가 생존을 가릅니다.',
+    source: '국가데이터처 · 2025 기업생멸행정통계',
+    href: 'https://eiec.kdi.re.kr/policy/materialView.do?num=288411',
+  },
+]
 
 const STAGES: Stage[] = [
   {
@@ -24,40 +63,46 @@ const STAGES: Stage[] = [
     kicker: '01 / Start small',
     lead: 'PLANT YOUR',
     word: 'BUSINESS.',
-    body: '모든 가게는 누군가 마음속에 심은 작은 씨앗에서 시작됩니다.',
+    body: '모든 가게는 누군가 마음속에 심은 작은 씨앗에서 시작됩니다. 그 씨앗이 잘 자라려면, 먼저 땅을 알아야 합니다.',
     accent: 'text-garden-rose',
+    stat: STATS[0],
   },
   {
-    nav: '02 RESEARCH',
-    kicker: '02 / Learn the ground',
-    lead: 'ROOT INTO',
-    pre: 'THE ',
-    word: 'WHY.',
-    body: '어떤 동네에서, 어떤 사람에게, 왜 필요한지. 뿌리는 질문을 많이 할수록 더 단단해집니다.',
+    nav: '02 REALITY',
+    kicker: '02 / Face the numbers',
+    lead: 'NOT EVERY',
+    pre: 'SEED ',
+    word: 'GROWS.',
+    // 근거: 부산 38업종, 관측 2022-12 신규 개업 8,608곳 중 2023-12 폐업 16.6% (data/processed T_bc3h train.parquet)
+    body: '부산에서 새로 문을 연 가게 6곳 중 1곳은 1년을 넘기지 못했습니다. 아이디어보다 자리와 동네를 몰랐던 경우가 많습니다.',
     accent: 'text-garden-sun',
+    stat: STATS[1],
   },
   {
-    nav: '03 PLAN',
-    kicker: '03 / Draw the shape',
-    lead: 'MAKE A',
-    word: 'PLAN.',
-    body: '줄기는 방향을 만들고, 가지는 선택지를 만듭니다. 계획에 줄기와 가지를 추가합니다.',
+    nav: '03 RESEARCH',
+    kicker: '03 / Read the soil',
+    lead: 'KNOW YOUR',
+    word: 'GROUND.',
+    body: '유동인구, 주변 경쟁 점포, 동네 매출, 건물과 임대 조건. 확인해야 할 것은 많은데, 정보는 여기저기 흩어져 있습니다.',
     accent: 'text-garden-sky',
+    stat: STATS[2],
   },
   {
-    nav: '04 FUNDING',
-    kicker: '04 / Feed the dream',
-    lead: 'WATER THE',
-    word: 'FUTURE.',
-    body: '정보는 새싹을 움직이게 하는 물입니다. 다양하고 많은 정보가 닿으면, 성장은 자연스러워집니다.',
+    nav: '04 DATA',
+    kicker: '04 / Feed the roots',
+    lead: 'WATER IT',
+    pre: 'WITH ',
+    word: 'DATA.',
+    body: 'BIZU는 부산 점포 7만여 곳의 5년치 데이터를 학습한 AI로, 흩어진 정보를 한곳에 모아 내 자리의 생존 가능성을 미리 보여 줍니다.',
     accent: 'text-garden-rose',
+    stat: STATS[3],
   },
   {
-    nav: '05 OPEN',
+    nav: '05 START',
     kicker: '05 / Let it live',
     lead: 'NOW,',
     word: 'BLOOM.',
-    body: '아이디어가 한 그루의 나무가 되었습니다. 그 아래에서 당신의 이야기, 그리고 희망찬 내일이 시작됩니다.',
+    body: '감이 아닌 데이터로 첫 가게를 시작하세요. 동네와 업종만 말하면, 나머지는 BIZU가 살펴봅니다.',
     accent: 'text-garden-leaf',
   },
 ]
@@ -303,6 +348,14 @@ export default function HomePage() {
                 >
                   {s.body}
                 </motion.p>
+                {/* 모바일: 오른쪽 카드 자리가 없어 본문 아래에 한 줄로 */}
+                {s.stat && (
+                  <motion.p variants={reveal} className="mt-4 max-w-[335px] font-dm-mono text-[11px] leading-[1.5] break-keep md:hidden">
+                    <strong className="mr-1.5 font-bold">{s.stat.figure}</strong>
+                    {s.stat.text}
+                    <span className="mt-1 block text-[9px] tracking-[.04em] opacity-60">출처: {s.stat.source}</span>
+                  </motion.p>
+                )}
                 {i === STAGES.length - 1 && (
                   <motion.div variants={reveal}>
                     <MotionLink
@@ -319,11 +372,30 @@ export default function HomePage() {
               </div>
             </motion.div>
 
-            {i === 0 && (
-              <aside className="absolute right-[6vw] bottom-[10vh] hidden w-[190px] font-dm-mono text-[11px] leading-[1.55] md:block">
-                <strong className="mb-[7px] block font-medium text-garden-rose">ONE GOOD SEED</strong>
-                처음엔 작아도 됩니다. 시작할 마음만 있다면.
-              </aside>
+            {s.stat && (
+              <motion.aside
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ amount: 0.45 }}
+                transition={{ duration: 0.8, delay: 0.4, ease: EASE }}
+                // 땅 아래 오른쪽, 본문과 같은 높이. 땅 위(크림)에 두면 장면마다 자라는 나뭇가지와 겹친다.
+                // 땅색이 장면마다 달라 숫자는 숲색으로, 단계 강조색은 위쪽 짧은 선으로만 쓴다
+                className="absolute top-[calc(var(--ground)+32px)] right-[5vw] z-[3] hidden w-[220px] font-dm-mono text-[11px] leading-[1.55] break-keep text-garden-deep md:block"
+              >
+                <span className={`mb-2.5 block h-[3px] w-[27px] rounded-full bg-current ${s.accent}`} />
+                <strong className="mb-[6px] block font-display text-[34px] leading-none font-semibold">{s.stat.figure}</strong>
+                {s.stat.text}
+                <span className="mt-2 block border-t border-garden-deep/20 pt-1.5 text-[9px] tracking-[.04em] opacity-60">
+                  출처:{' '}
+                  {s.stat.href ? (
+                    <a href={s.stat.href} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+                      {s.stat.source}
+                    </a>
+                  ) : (
+                    s.stat.source
+                  )}
+                </span>
+              </motion.aside>
             )}
             {/* 하단 문구: 데스크톱만. 왼쪽 버튼과 오른쪽 아래 'ADD A LITTLE SUN' 사이 맨 아래에 둔다 (모바일은 자리가 없어 숨김) */}
             {i === STAGES.length - 1 && (
