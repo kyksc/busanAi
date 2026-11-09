@@ -2,7 +2,7 @@ import { motion } from 'motion/react'
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import PageHeading from '../components/garden/PageHeading'
 import PopulationMap, { type MapFocus } from '../components/PopulationMap'
-import { DONGS, GUS, SLOTS, byVisit, formatCount, median, slotLabel, type DongFlow, type Slot } from '../lib/population'
+import { DONGS, GUS, SLOTS, byVisit, formatCount, homeOutlierNote, median, slotLabel, type DongFlow, type Slot } from '../lib/population'
 import { rise, stagger } from '../lib/transitions'
 
 const TOP = 10
@@ -57,7 +57,7 @@ export default function PopulationPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-[6vw] pt-[8vh] pb-[24vh] md:px-6">
-      <PageHeading kicker="04 / Foot traffic" lead="WHERE PEOPLE" word="GATHER." accent="text-garden-clay">
+      <PageHeading kicker="04 / Visitors" lead="WHERE PEOPLE" word="GATHER." accent="text-garden-clay">
         언제, 어느 동에 사람이 모일까요. 시간대별 방문 인구로 부산의 흐름을 살펴보세요.
       </PageHeading>
 
@@ -161,6 +161,10 @@ export default function PopulationPage() {
           표시합니다.
         </p>
         <p>원의 위치는 행정동 경계가 아니라 대표 좌표입니다. 신호동은 생활인구 자료가 없어 제외했습니다.</p>
+        <p>
+          ※ 표시: 원본 자료의 주거 인구가 주민등록 인구와 크게 다른 동(40% 미만 또는 1.5배 초과, 6곳)입니다. 방문 인구 순위에는 영향이
+          없습니다.
+        </p>
       </footer>
     </div>
   )
@@ -173,6 +177,7 @@ function DongDetail({ dong, slot, ranked }: { dong: DongFlow; slot: Slot; ranked
   const peak = SLOTS.reduce((a, b) => (dong.visit[b.key] > dong.visit[a.key] ? b : a))
   const peakMax = dong.visit[peak.key]
   const peopleMax = Math.max(dong.visit.afternoon, dong.work, dong.home)
+  const homeNote = homeOutlierNote(dong.name)
 
   return (
     <section className="panel h-full p-5 md:p-7" aria-live="polite">
@@ -198,8 +203,9 @@ function DongDetail({ dong, slot, ranked }: { dong: DongFlow; slot: Slot; ranked
       <div className="space-y-2.5">
         <Bar label="방문" note="오후" value={dong.visit.afternoon} max={peopleMax} />
         <Bar label="직장" note="오후" value={dong.work} max={peopleMax} />
-        <Bar label="주거" note="심야" value={dong.home} max={peopleMax} />
+        <Bar label="주거" note={homeNote ? '심야 ※' : '심야'} value={dong.home} max={peopleMax} />
       </div>
+      {homeNote && <p className="mt-2.5 text-[12px] leading-[1.6] break-keep text-garden-clay">※ {homeNote}</p>}
 
       <p className="mt-7 border-t border-line pt-4 text-[13px] text-sub">
         일평균 이동건수{' '}
