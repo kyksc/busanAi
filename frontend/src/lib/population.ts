@@ -40,3 +40,24 @@ export function median(values: number[]) {
 }
 
 export const formatCount = (n: number) => n.toLocaleString('ko-KR')
+
+/**
+ * 생활인구 '주거'(심야 평균)가 주민등록 인구와 크게 어긋나는 동. 원본 자료 문제라 값은 고치지 않고 화면에 주의만 표시한다.
+ * 기준: 생활_주거_심야 ÷ 동총인구(주민등록, 2023-12)가 0.4 미만 또는 1.5 초과 (205개 동 중앙값 0.86).
+ * 출처: data/processed/N_allfeat/val.parquet 에서 2026-11-09 계산. 방문 인구 순위에는 영향 없음.
+ */
+export const HOME_OUTLIERS: Record<string, { registered: number; ratio: number }> = {
+  영주1동: { registered: 4408, ratio: 0.08 },
+  초량6동: { registered: 5398, ratio: 0.26 },
+  좌천동: { registered: 11333, ratio: 0.34 },
+  영선1동: { registered: 3702, ratio: 0.38 },
+  남포동: { registered: 807, ratio: 2.58 },
+  중앙동: { registered: 3077, ratio: 2.09 },
+}
+
+export function homeOutlierNote(name: string) {
+  const o = HOME_OUTLIERS[name]
+  if (!o) return null
+  const how = o.ratio < 1 ? `${Math.round(o.ratio * 100)}%만` : `${o.ratio.toFixed(1)}배로`
+  return `원본 자료에서 이 동의 주거 인구가 주민등록 인구(${formatCount(o.registered)}명)의 ${how} 잡혀 있어 실제와 다를 수 있어요.`
+}
