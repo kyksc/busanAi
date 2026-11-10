@@ -31,17 +31,45 @@ def test_resolve_ok(query, dong):
     assert result.dong == dong
 
 
-@pytest.mark.parametrize("query, candidates", [
+@pytest.mark.parametrize("query, dongs", [
+    ("대연동", ["대연1동", "대연3동", "대연4동", "대연5동", "대연6동"]),
+    ("연산동", ["연산1동", "연산2동", "연산3동", "연산4동", "연산5동", "연산6동", "연산8동", "연산9동"]),
     ("서면", ["부전1동", "부전2동"]),
     ("전포", ["전포1동", "전포2동"]),
     ("우동", ["우1동", "우2동", "우3동"]),
+    ("해운대구 우동", ["우1동", "우2동", "우3동"]),
     ("센텀동", ["우1동", "우2동", "우3동"]),  # 별칭 + '동'
-    ("송정동", ["송정동", "녹산동"]),
 ])
-def test_resolve_ambiguous(query, candidates):
+def test_resolve_legal_group(query, dongs):
+    # 같은 구 안 여러 행정동으로 나뉜 법정동 → 되묻지 않고 소속 행정동 전부
     result = resolve_dong(query)
+    assert result.status == "legal_group"
+    assert sorted(result.dongs) == sorted(dongs)
+
+
+def test_resolve_ambiguous_across_districts():
+    # 동명이동: 해운대구 행정동 송정동 / 강서구 법정동 송정동(행정동 녹산동) → 다른 동네라 되묻기
+    result = resolve_dong("송정동")
     assert result.status == "ambiguous"
-    assert sorted(result.candidates) == sorted(candidates)
+    assert sorted(result.candidates) == ["녹산동", "송정동"]
+    assert result.dongs == []
+
+
+def test_every_legal_dong_in_one_district_is_a_group():
+    # busan_dongs.json 에서 여러 행정동으로 나뉜 법정동 56개 중 구가 하나인 55개는 전부 legal_group
+    from normalize import ADMIN_DONGS, LEGAL_DONGS
+    split = {name: {a for e in entries for a in e["admin_dongs"]} for name, entries in LEGAL_DONGS.items()}
+    split = {name: admins for name, admins in split.items() if len(admins) > 1}
+    assert len(split) == 56
+    for name, admins in split.items():
+        result = resolve_dong(name)
+        if len({ADMIN_DONGS[a]["gu"] for a in admins}) > 1:
+            assert result.status == "ambiguous", name
+        elif result.status == "ok":  # '초읍동' 처럼 행정동 이름과 같은 법정동은 그 행정동 하나
+            assert result.dong == name
+        else:
+            assert result.status == "legal_group", name
+            assert set(result.dongs) == admins, name
 
 
 @pytest.mark.parametrize("query, gu", [("해운대", "해운대구"), ("수영", "수영구"), ("기장군", "기장군")])

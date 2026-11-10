@@ -13,7 +13,7 @@ from normalize import SUPPORTED_CATEGORIES, label_dongs, normalize_category, res
 import predictor
 from predictor import load_area_scores, predict_survival
 
-MAX_COMPARE_DONGS = 3  # compare 는 동 2~3개
+MAX_COMPARE_DONGS = 3  # 사용자가 직접 나열한 동네는 3곳까지 ('대연동' 처럼 법정동을 펼친 행정동 수는 세지 않는다)
 
 GREETING = "안녕하세요! 저는 부산 상권 분석 AI 'bizu'입니다. 분석하고 싶은 동네와 업종을 말씀해주세요! 😊\n(예: 서면 치킨집 어때?)"
 # PRD 9장 브랜드 문구. LLM 이 아니라 서버가 고정 문구로 붙인다 (면책 문구는 프론트 결과 화면에 있음)
@@ -71,15 +71,17 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     intent: Literal["predict", "compare", "fact_query", "policy", "chitchat"]
     reply: str
-    prediction: PredictResponse | None = None        # predict 일 때만 (프론트가 결과 카드로 표시)
-    comparison: list[PredictResponse] | None = None  # compare 일 때 동 2~3개 (프론트 미사용, reply 에 비교 내용 포함)
+    prediction: PredictResponse | None = None        # 동 1곳을 분석했을 때만 (프론트가 결과 카드로 표시)
+    comparison: list[PredictResponse] | None = None  # 동 2곳 이상일 때 점수가 있는 동 전부 (프론트 미사용, reply 에 내용 포함)
+    noDataDongs: list[str] | None = None             # 동 2곳 이상일 때 점수가 없는 동 (같은 업종 자리 5곳 미만, '데이터 부족')
 
 # ==========================================
 # 3. 슬롯 검증 → 되묻기 문구
 # ==========================================
 def dong_question(result):
-    """동 확정에 실패했을 때 되묻는 문구. 확정됐으면 None."""
-    if result.status == "ambiguous":
+    """동 확정에 실패했을 때 되묻는 문구. 확정됐으면 None.
+    legal_group('대연동')은 /chat 에서는 전부 분석하지만, 동 하나만 돌려주는 /predict 에서는 되묻는다."""
+    if result.status in ("ambiguous", "legal_group"):
         return f"'{result.query}'은(는) {', '.join(label_dongs(result.candidates))}(으)로 나뉘어 있어요. 어느 동을 분석해드릴까요?"
     if result.status == "district":
         return f"'{result.query}'({result.gu})에는 여러 동이 있어요. 분석할 동 이름으로 알려주세요! (예: {', '.join(result.candidates[:3])})"
@@ -93,16 +95,22 @@ def unsupported_category_reply(category: str):
 def no_data_reply(dong: str, category: str):
     return f"{dong}에는 {category} 자리가 너무 적어서(5곳 미만) 점수를 매기기 어려워요. 가까운 다른 동이나 다른 업종으로 알려주세요."
 
-def template_answer(predictions: list[dict]):
-    # Gemini 답변 생성이 불가할 때 쓰는 기본 답변. 도구 결과 숫자만 사용한다
+def all_no_data_reply(dongs: list[str], category: str):
+    if len(dongs) == 1:
+        return no_data_reply(dongs[0], category)
+    return f"{', '.join(dongs)} 모두 {category} 자리가 너무 적어서(5곳 미만) 점수를 매기기 어려워요. 가까운 다른 동이나 다른 업종으로 알려주세요."
+
+def template_answer(predictions: list[dict], no_data: list[str] = ()):
+    # Gemini 답변 생성이 불가할 때 쓰는 기본 답변. 도구 결과 숫자만 사용하고, 동 개수와 상관없이 전부 나열한다
+    missing = f" 데이터 부족(자리 5곳 미만): {', '.join(no_data)}." if no_data else ""
     if len(predictions) == 1:
         p = predictions[0]
         diff = p["diffFromAvg"]
         vs = "와 비슷합니다" if abs(diff) < 1 else f"보다 {abs(diff)}점 {'높습니다' if diff > 0 else '낮습니다'}"
-        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}."
+        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}.{missing}"
     ranked = sorted(predictions, key=lambda p: -p["score"])
     scores = ", ".join(f"{p['dong']} {p['score']}점" for p in ranked)
-    return f"{ranked[0]['category']} 기준 비교 결과: {scores}. {ranked[0]['dong']}의 점수가 가장 높습니다."
+    return f"{ranked[0]['category']} 기준 비교 결과: {scores}. {ranked[0]['dong']}의 점수가 가장 높습니다.{missing}"
 
 # ==========================================
 # 4. API 엔드포인트
@@ -158,8 +166,6 @@ def chat_with_ai(request: ChatRequest):
     raw_dongs = [d for d in analyzed.dongs if d and d.strip()]
     if len(raw_dongs) >= 2:
         intent = "compare"
-    elif intent == "compare" and len(raw_dongs) == 1:
-        return ChatResponse(intent=intent, reply=f"'{raw_dongs[0]}'와(과) 비교할 동네를 하나 더 알려주세요!")
 
     if not raw_dongs and not category:
         return ChatResponse(intent=intent, reply="어느 동네의 어떤 업종을 분석해드릴까요? (예: 전포1동 카페)")
@@ -173,32 +179,43 @@ def chat_with_ai(request: ChatRequest):
         notes.append(f"비교는 최대 {MAX_COMPARE_DONGS}곳까지 가능해서 앞의 {MAX_COMPARE_DONGS}곳만 분석했어요.")
         raw_dongs = raw_dongs[:MAX_COMPARE_DONGS]
 
-    dongs = []
+    dongs, groups = [], []
     for raw in raw_dongs:
         result = resolve_dong(raw)
-        question = dong_question(result)
-        if question:
-            return ChatResponse(intent=intent, reply=question)
-        if result.dong not in dongs:
-            dongs.append(result.dong)
+        if not result.dongs:  # 구가 다른 동명이동('송정동')·구 이름·부산 밖 → 되묻기
+            return ChatResponse(intent=intent, reply=dong_question(result))
+        if result.status == "legal_group":  # '대연동' → 소속 행정동 전부 (상위 몇 개만 고르지 않는다)
+            groups.append(f"'{result.query}'은(는) 행정동 {len(result.dongs)}곳({', '.join(result.dongs)})으로 나뉘어 있어 모두 분석했어요.")
+        dongs += [d for d in result.dongs if d not in dongs]
 
-    if not category:
-        return ChatResponse(intent=intent, reply=f"'{', '.join(dongs)}'의 어떤 업종 상권을 분석해드릴까요? ({', '.join(SUPPORTED_CATEGORIES)})")
     if intent == "compare" and len(dongs) < 2:
+        if len(raw_dongs) == 1:
+            return ChatResponse(intent=intent, reply=f"'{raw_dongs[0]}'와(과) 비교할 동네를 하나 더 알려주세요!")
         return ChatResponse(intent=intent, reply=f"말씀하신 곳이 모두 {dongs[0]}(으)로 확인돼요. 비교할 다른 동네를 알려주세요!")
+    if not category:
+        return ChatResponse(intent=intent, reply=f"'{', '.join(raw_dongs)}'의 어떤 업종 상권을 분석해드릴까요? ({', '.join(SUPPORTED_CATEGORIES)})")
+    if len(dongs) >= 2:
+        intent = "compare"
 
-    predictions = []
+    # 점수가 없는 동(같은 업종 자리 5곳 미만)은 빼지 않고 '데이터 부족'으로 따로 모은다. 나머지 동은 정상으로 답한다
+    predictions, no_data = [], []
     for dong in dongs:
         prediction = predict_survival(dong, category, analyzed.franchise)
         if prediction is None:
-            return ChatResponse(intent=intent, reply=no_data_reply(dong, category))
-        predictions.append(prediction)
+            no_data.append(dong)
+        else:
+            predictions.append(prediction)
 
-    answer = llm.generate_answer(request.message, predictions, analyzed.franchise) or template_answer(predictions)
+    many = len(dongs) >= 2
+    if not predictions:
+        return ChatResponse(intent=intent, reply=all_no_data_reply(dongs, category), noDataDongs=no_data if many else None)
+
+    answer = (llm.generate_answer(request.message, predictions, analyzed.franchise, no_data)
+              or template_answer(predictions, no_data))
     if analyzed.mentions_brand:
         notes.append(BRAND_NOTICE)
-    reply = "\n\n".join([answer, *notes])
+    reply = "\n\n".join([*groups, answer, *notes])
 
-    if intent == "compare":
-        return ChatResponse(intent=intent, reply=reply, comparison=predictions)
+    if many:
+        return ChatResponse(intent=intent, reply=reply, comparison=predictions, noDataDongs=no_data)
     return ChatResponse(intent=intent, reply=reply, prediction=predictions[0])

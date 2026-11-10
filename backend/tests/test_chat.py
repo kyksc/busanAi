@@ -116,10 +116,109 @@ def test_brand_notice(api, gemini):
 # ---------- 슬롯 되묻기 ----------
 
 def test_ambiguous_dong_asks_back(api, gemini):
+    # 구가 다른 동명이동은 다른 동네라 되묻는다 (해운대구 송정동 / 강서구 법정동 송정동 = 행정동 녹산동)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["송정동"], category="카페")]
+    body = chat(api, "송정동 카페").json()
+    assert "해운대구 송정동" in body["reply"] and "강서구 녹산동" in body["reply"]
+    assert "prediction" not in body and "comparison" not in body
+    assert len(gemini.calls) == 1  # 답변 모델은 부르지 않는다
+
+
+# ---------- 법정동 → 소속 행정동 전부 ----------
+
+GEMINI_DOWN = [RuntimeError("main down")] * 3 + [RuntimeError("lite down")] * 3
+
+
+def test_legal_dong_answers_every_admin_dong(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["대연동"], category="미용실"), *GEMINI_DOWN]
+    body = chat(api, "대연동 미용실").json()
+    assert body["intent"] == "compare"
+    assert "prediction" not in body
+    assert [p["dong"] for p in body["comparison"]] == ["대연1동", "대연3동", "대연4동", "대연5동"]
+    assert body["noDataDongs"] == ["대연6동"]  # 점수 없는 동도 빼지 않는다
+    assert body["reply"].startswith("'대연동'은(는) 행정동 5곳(대연1동, 대연3동, 대연4동, 대연5동, 대연6동)으로 나뉘어 있어")
+    assert ("미용실 기준 비교 결과: 대연4동 72.1점, 대연1동 60.2점, 대연3동 45.5점, 대연5동 33.3점. "
+            "대연4동의 점수가 가장 높습니다. 데이터 부족(자리 5곳 미만): 대연6동.") in body["reply"]
+
+
+def test_legal_dong_is_not_cut_to_top_few(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["연산동"], category="치킨"), *GEMINI_DOWN]
+    body = chat(api, "연산동 치킨").json()
+    assert [p["dong"] for p in body["comparison"]] == [f"연산{i}동" for i in (1, 2, 3, 4, 5, 6, 8, 9)]
+    assert body["noDataDongs"] == []
+    for i in (1, 2, 3, 4, 5, 6, 8, 9):
+        assert f"연산{i}동" in body["reply"]
+
+
+def test_legal_dong_answer_prompt_lists_no_data_dongs(api, gemini):
+    answer = "대연4동 72.1점, 대연1동 60.2점, 대연3동 45.5점, 대연5동 33.3점이고, 대연6동은 데이터 부족(자리 5곳 미만)이에요."
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["대연동"], category="미용실"), answer]
+    body = chat(api, "대연동 미용실 어때?").json()
+    assert body["reply"].endswith(answer)  # 동을 전부 말했고 숫자도 근거 있음 → Gemini 답변 그대로
+    prompt = gemini.calls[1]["contents"]
+    assert '"noData": ["대연6동"]' in prompt
+    assert "하나도 빼지 말고" in prompt
+
+
+def test_legal_dong_answer_missing_a_dong_falls_back_to_template(api, gemini):
+    gemini.responses = [
+        AnalyzedInput(intent="predict", dongs=["대연동"], category="미용실"),
+        "대연4동이 72.1점으로 가장 높아요.",  # 나머지 동을 빠뜨림
+    ]
+    reply = chat(api, "대연동 미용실").json()["reply"]
+    assert "미용실 기준 비교 결과" in reply and "대연6동" in reply
+
+
+def test_single_dong_answer_need_not_repeat_dong_name(api, gemini):
+    # 동이 하나면 이름을 다시 말하지 않아도 된다 (빠진 동 검사는 2곳 이상일 때만)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), "8.7점이에요."]
+    assert chat(api, "전포1동 카페").json()["reply"] == "8.7점이에요."
+
+
+def test_compare_keeps_dongs_with_score_when_one_has_no_data(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["전포1동", "남포동"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "전포1동이랑 남포동 카페 비교").json()
+    assert [p["dong"] for p in body["comparison"]] == ["전포1동"]
+    assert body["noDataDongs"] == ["남포동"]
+    assert "전포1동 카페의 점수는 8.7점" in body["reply"] and "데이터 부족(자리 5곳 미만): 남포동" in body["reply"]
+
+
+def test_every_dong_without_data(api, gemini):
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["서면"], category="치킨집")]
     body = chat(api, "서면 치킨집").json()
-    assert "부전1동" in body["reply"] and "부전2동" in body["reply"]
-    assert "prediction" not in body
+    assert body["reply"].startswith("부전1동, 부전2동 모두 치킨 자리가 너무 적어서(5곳 미만)")
+    assert body["noDataDongs"] == ["부전1동", "부전2동"]
+    assert "comparison" not in body
+    assert len(gemini.calls) == 1
+
+
+def test_mixed_legal_and_admin_dongs_are_all_expanded(api, gemini):
+    # 법정동을 펼친 행정동은 3곳 제한에 세지 않는다 (사용자가 말한 동네는 3곳)
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["대연동", "전포1동", "부전2동"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "대연동, 전포1동, 부전2동 카페 비교").json()
+    # 샘플 점수표의 대연동은 미용실만 있어 카페는 5곳 모두 데이터 부족 → 그래도 전부 결과에 남는다
+    assert [p["dong"] for p in body["comparison"]] == ["전포1동", "부전2동"]
+    assert body["noDataDongs"] == ["대연1동", "대연3동", "대연4동", "대연5동", "대연6동"]
+    assert "최대" not in body["reply"]
+
+
+def test_more_than_three_named_dongs_are_still_cut(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["전포1동", "부전2동", "남포동", "대연동"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "전포1동 부전2동 남포동 대연동 카페").json()
+    assert "최대 3곳" in body["reply"]
+    assert "대연1동" not in body["reply"]
+
+
+def test_compare_with_one_legal_dong_is_enough(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["대연동"], category="미용실"), *GEMINI_DOWN]
+    body = chat(api, "대연동 안에서 미용실 비교해줘").json()
+    assert "하나 더" not in body["reply"]
+    assert len(body["comparison"]) == 4
+
+
+def test_legal_dong_without_category_asks_category(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["대연동"])]
+    assert chat(api, "대연동 어때?").json()["reply"].startswith("'대연동'의 어떤 업종")
 
 
 def test_district_asks_back(api, gemini):
@@ -201,6 +300,8 @@ def test_predict_endpoint_franchise(api):
 
 def test_predict_endpoint_rejects_bad_input(api):
     assert api.post("/predict", json={"dong": "서면", "category": "카페"}).status_code == 422
+    res = api.post("/predict", json={"dong": "대연동", "category": "카페"})  # /predict 는 동 하나만 돌려주므로 되묻는다
+    assert res.status_code == 422 and "대연1동" in res.json()["detail"]
     assert api.post("/predict", json={"dong": "전포1동", "category": "한식"}).status_code == 422
     assert api.post("/predict", json={"dong": "남포동", "category": "카페"}).status_code == 404
 

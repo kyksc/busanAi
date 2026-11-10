@@ -133,12 +133,19 @@ def _allowed_numbers(tool_result: dict):
             gap = abs(a["score"] - b["score"])
             allowed |= {round(gap, 1), float(round(gap))}
     allowed.add(float(len(predictions)))
+    if tool_result.get("noData"):  # '데이터 부족(자리 5곳 미만)' 과 '8개 동 중 7곳' 같은 개수
+        allowed |= {5.0, float(len(tool_result["noData"])), float(len(predictions) + len(tool_result["noData"]))}
     return allowed
 
 def numbers_grounded(reply: str, tool_result: dict):
     """답변에 나온 숫자가 모두 도구 결과에 있는 숫자인지 검사한다 (PRD 9장 환각 방지)."""
     allowed = _allowed_numbers(tool_result)
     return all(float(n) in allowed for n in NUMBER_RE.findall(reply.replace(",", "")))
+
+def dongs_covered(reply: str, tool_result: dict):
+    """점수가 있는 동, 데이터 부족 동을 답변이 하나도 빼지 않고 말했는지 검사한다 ('대연동' → 소속 행정동 전부)."""
+    names = [p["dong"] for p in tool_result.get("predictions", [])] + list(tool_result.get("noData", []))
+    return all(name in reply for name in names)
 
 def _for_llm(prediction: dict):
     # LLM 에는 점수와 요인 문장만 준다. value(SHAP 값)는 숫자 근거로 오해를 부르므로 뺀다
@@ -151,11 +158,21 @@ def _for_llm(prediction: dict):
         "negatives": [f["label"] for f in prediction["negatives"]],
     }
 
-def generate_answer(user_message: str, predictions: list[dict], franchise: bool = False):
-    """자연어 답변. 모델이 없거나, 실패하거나, 근거 없는 숫자를 말하면 None → 호출부에서 템플릿 사용."""
+# 동이 2곳 이상일 때만 붙이는 규칙 ('대연동 카페' → 대연1·3·4·5·6동, 비교 질문)
+MANY_DONGS_RULES = """
+    - 동이 여러 곳이면 문장 수 제한 없이, predictions 의 동을 하나도 빼지 말고 전부 이름과 점수로 말하세요. 한 줄에 한 동씩 나열해도 됩니다.
+    - noData 의 동도 빼지 말고 "데이터 부족(자리 5곳 미만)"이라고 말하세요.
+    - 점수 평균·합계처럼 [분석 결과]에 없는 숫자를 새로 계산하지 마세요."""
+
+def generate_answer(user_message: str, predictions: list[dict], franchise: bool = False, no_data: list[str] | None = None):
+    """자연어 답변. 모델이 없거나, 실패하거나, 근거 없는 숫자를 말하거나, 동을 빠뜨리면 None → 호출부에서 템플릿 사용.
+    no_data: 같은 업종 자리가 5곳 미만이라 점수가 없는 동 (답변에서 '데이터 부족'으로 말해야 함)."""
     if client is None or not main_model_name:
         return None
     tool_result = {"franchise": franchise, "predictions": [_for_llm(p) for p in predictions]}
+    if no_data:
+        tool_result["noData"] = list(no_data)
+    many = len(predictions) + len(no_data or []) > 1
     prompt = f"""
     당신은 부산 상권 분석 AI 'bizu'입니다. 아래 [분석 결과] JSON 만 근거로 사용자 질문에 답하세요.
 
@@ -163,9 +180,10 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
     - score: 같은 업종·같은 프랜차이즈 설정의 부산 동네끼리 비교한 상대 순위 (0~100, 높을수록 1년 안 폐업 위험이 낮은 편)
     - diffFromAvg: 같은 업종 동네 평균 점수와의 차이
     - positives: 점수를 올린 요인, negatives: 점수를 내린 요인 (모델이 만든 문장)
+    - noData: 그 업종 가게 자리가 5곳 미만이라 점수가 없는 동 (있을 때만)
 
     [규칙]
-    - 한국어로 3~5문장, 친절하고 간결하게. 인사말·자기소개 없이 바로 결과부터 말하세요.
+    - 한국어로 3~5문장, 친절하고 간결하게. 인사말·자기소개 없이 바로 결과부터 말하세요.{MANY_DONGS_RULES if many else ""}
     - [분석 결과]에 없는 숫자(점포 수, 거리, 매출, 비율, 확률 등)는 절대 말하지 마세요.
     - score 를 확률·성공률·생존율(%)로 바꿔 말하지 마세요. "점"으로만 말하세요.
     - 요인은 인과가 아니라 통계적 경향입니다. "~하면 안전하다", "~를 바꾸면 위험이 줄어든다" 처럼 단정하지 마세요.
@@ -187,5 +205,8 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
         return None
     if not numbers_grounded(reply, tool_result):
         print("⚠️ 답변에 근거 없는 숫자가 있어 템플릿 답변으로 대체:", reply)
+        return None
+    if many and not dongs_covered(reply, tool_result):
+        print("⚠️ 답변에 빠진 동이 있어 템플릿 답변으로 대체:", reply)
         return None
     return reply

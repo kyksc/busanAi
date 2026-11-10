@@ -60,11 +60,22 @@ DISTRICT_SHORT_NAMES = {gu[:-1]: gu for gu in DISTRICTS if len(gu) > 2}
 
 @dataclass
 class DongResult:
-    status: Literal["ok", "ambiguous", "district", "not_found"]
+    # ok: 행정동 하나로 확정 / legal_group: 같은 구 안 여러 행정동으로 나뉜 법정동 ('대연동' → 대연1·3·4·5·6동, 전부 분석)
+    # ambiguous: 구가 다른 동네가 섞여 되물어야 함 ('송정동' → 해운대구 송정동 / 강서구 녹산동)
+    status: Literal["ok", "legal_group", "ambiguous", "district", "not_found"]
     query: str
     dong: str | None = None                            # status == ok 일 때 확정된 행정동
     gu: str | None = None
-    candidates: list[str] = field(default_factory=list)  # ambiguous/district 일 때 고를 수 있는 행정동
+    candidates: list[str] = field(default_factory=list)  # legal_group: 소속 행정동 전부 / ambiguous·district: 고를 수 있는 행정동
+
+    @property
+    def dongs(self):
+        """분석할 행정동 목록. ok 면 1개, legal_group 이면 소속 행정동 전부, 나머지(되묻기)는 빈 목록."""
+        if self.status == "ok":
+            return [self.dong]
+        if self.status == "legal_group":
+            return list(self.candidates)
+        return []
 
 def _split_gu(text: str):
     # '해운대구 우동' → ('해운대구', '우동')
@@ -92,10 +103,13 @@ def _admin_candidates(name: str, gu: str | None):
 def _result_from(query: str, candidates: list[str]):
     if len(candidates) == 1:
         return DongResult("ok", query, dong=candidates[0], gu=ADMIN_DONGS[candidates[0]]["gu"])
+    gus = {ADMIN_DONGS[c]["gu"] for c in candidates}
+    if len(gus) == 1:  # 한 법정동이 같은 구 안 여러 행정동으로 나뉨 → 되묻지 않고 전부 분석
+        return DongResult("legal_group", query, gu=gus.pop(), candidates=candidates)
     return DongResult("ambiguous", query, candidates=candidates)
 
 def resolve_dong(text: str | None):
-    """사용자가 말한 동 이름을 행정동 하나로 확정한다. 못 하면 이유와 후보를 돌려준다."""
+    """사용자가 말한 동 이름을 행정동으로 확정한다. 못 하면 이유와 후보를 돌려준다."""
     if not text or not text.strip():
         return None
     query = text.strip()
