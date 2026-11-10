@@ -1,6 +1,6 @@
-import type { ChatRequest, ChatResponse } from '../types/api'
+import type { ChatRequest, ChatResponse, ExplainRequest, ExplainResponse } from '../types/api'
 import { mockChat } from './mock'
-import { parseChatResponse } from './validate'
+import { parseChatResponse, parseExplainResponse } from './validate'
 import { supabase } from '../lib/supabase'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api'
@@ -51,6 +51,18 @@ export async function chat(req: ChatRequest): Promise<ChatResponse> {
   } catch (err) {
     // 어느 필드가 틀렸는지 오류 카드에 나오고, 원본 응답은 개발자 도구 콘솔에서 볼 수 있게 남긴다
     console.error('[chat] 약속과 다른 응답:', raw)
+    throw err
+  }
+}
+
+/** 조건 분석 페이지의 AI 설명. 점수도 서버 것이 오므로 채팅·결과 화면과 같다. 목업 모드에는 없다 */
+export async function explain(req: ExplainRequest): Promise<ExplainResponse> {
+  if (USE_MOCK) throw new Error('목업 모드에서는 AI 설명을 쓸 수 없어요. VITE_USE_MOCK=false 로 백엔드를 켜 주세요.')
+  const raw = await post('/explain', req)
+  try {
+    return parseExplainResponse(raw)
+  } catch (err) {
+    console.error('[explain] 약속과 다른 응답:', raw)
     throw err
   }
 }

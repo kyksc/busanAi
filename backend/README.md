@@ -13,12 +13,12 @@
 ## 📁 구조
 ```
 backend/
-  main.py            FastAPI 앱, /chat · /predict · /health, 의도별 분기·슬롯 검증·되묻기
-  auth.py            Supabase 로그인 토큰 검증 (/chat · /predict 에 적용)
+  main.py            FastAPI 앱, /chat · /predict · /explain · /health, 의도별 분기·슬롯 검증·되묻기
+  auth.py            Supabase 로그인 토큰 검증 (/chat · /predict · /explain 에 적용)
   sql/               Supabase SQL Editor 에서 한 번 실행하는 표 정의 (analysis_history)
   llm.py             Gemini 호출(재시도 2회, 429 즉시 포기, 답변 모델 실패 시 Flash-Lite 로 답변), 의도·슬롯 추출, 답변 생성 + 숫자 환각 검사
   normalize.py       업종 동의어 → 4개 업종, 동 이름 → 행정동 확정
-  predictor.py       model/area_scores.json(모델 담당 v3 점수표) 로드 → PredictResponse 로 변환 (파일 없으면 더미)
+  predictor.py       model/area_scores.json(모델 담당 점수표, 지금은 T_bc3h) 로드 → PredictResponse 로 변환 (파일 없으면 더미)
   data/busan_dongs.json      부산 행정동 206개 조회표 (scripts/build_dong_table.py 로 생성)
   scripts/build_dong_table.py
   tests/             pytest (Gemini 는 가짜 클라이언트로 대체 → API 비용 없음)
@@ -90,7 +90,7 @@ python scripts/build_dong_table.py
 ## 🔌 API 계약 (frontend/src/types/api.ts 기준)
 
 ### 로그인 (Supabase Auth)
-- `/chat` · `/predict` 는 `Authorization: Bearer <Supabase access_token>` 이 필요하다. 없거나 틀리면 `401`, Supabase 에 닿지 못하면 `503`.
+- `/chat` · `/predict` · `/explain` 은 `Authorization: Bearer <Supabase access_token>` 이 필요하다. 없거나 틀리면 `401`, Supabase 에 닿지 못하면 `503`.
 - 검증은 Supabase `/auth/v1/user` 에 묻는다 (`auth.py`). 서명 키 종류와 상관없이 동작, 호출당 약 0.1~0.3초.
 - `/health` 는 로그인 없이 열려 있다. `auth: false` 면 검증이 꺼진 상태 (배포에서 이러면 안 됨).
 - 사용자별 이력 표 `analysis_history` 는 `sql/analysis_history.sql` (프론트가 supabase-js + RLS 로 직접 사용).
@@ -119,6 +119,20 @@ python scripts/build_dong_table.py
 ### `POST /predict`
 요청: `{ dong: string, category: string, franchise?: boolean }` — 동은 행정동으로 확정 가능해야 함(예: `전포1동`), 업종은 동의어 허용, `franchise` 기본 `false`
 응답: `PredictResponse` / 동이 모호하거나 지원하지 않는 업종이면 `422`, 그 동에 같은 업종 자리가 5곳 미만이면 `404` (`detail` 에 안내 문구)
+
+### `POST /explain`
+조건 분석 페이지(`/simulator`)용. 고른 조건으로 점수와 설명 문장을 함께 받는다.
+요청: `/predict` 와 같음 `{ dong, category, franchise? }`. 단 `category` 는 4개가 아니라 **점수표의 업종 전부(38개)** 를 받는다 (그 페이지가 38개를 보여 줌). 점수표 업종명을 그대로 보내면 띄어쓰기도 그대로 맞춘다 (`요리 주점`)
+응답:
+```ts
+{
+  prediction: PredictResponse  // /predict 와 같은 값 → 채팅·결과 화면과 점수가 같다
+  reply: string                // 점수 설명 (Gemini 답변 모델, 실패하면 템플릿)
+}
+```
+- 동·업종이 이미 정해져 있으므로 질문 해석(Flash-Lite)을 건너뛴다. 1번 = MAIN 1회 (MAIN 실패 시 LITE).
+- Gemini 가 안 돼도 `503` 이 아니라 템플릿 답변으로 `200`. 오류 코드는 `/predict` 와 같다 (`422` / `404`).
+- 답변 규칙(숫자 환각 검사 등)은 `/chat` 과 같다.
 
 ### `PredictResponse` 필드의 실제 의미 (점수표 기준)
 | 필드 | 값 |
