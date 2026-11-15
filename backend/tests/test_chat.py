@@ -262,6 +262,28 @@ def test_reads_against_common_sense(feature, label, shap, against):
     assert main.reads_against_common_sense({"feature": feature, "label": label, "value": shap}) is against
 
 
+def test_area_reason_skips_building_factors():
+    import main
+    factors = [{"feature": "건물_연면적_log", "label": "건물 연면적 1,498㎡ (상위 33%)", "value": -0.02},
+               {"feature": "반경300m_의원수", "label": "반경 300m 안 의원 2곳 (하위 18%)", "value": -0.01}]
+    assert main.local_reasons(factors) == ["반경 300m 안 의원 2곳 (하위 18%)"]
+
+
+def test_card_and_gemini_drop_factors_against_common_sense(api, gemini, monkeypatch):
+    # 동 점수 답변에도 공통: '역 이용객 상위 13%' 가 낮춘 요인이면 카드에서 빠지고 Gemini 입력에도 없다
+    import predictor
+    row = {"score": 60.0, "positive": [{"feature": "반경300m_동종업종수", "value": 90, "shap": 0.03, "text": "반경 300m 안 카페 90곳 (상위 3%)"},
+                                       {"feature": "최근접역거리", "value": 100, "shap": 0.02, "text": "가장 가까운 역까지 100m (가까운 쪽 상위 5%)"}],
+           "negative": [{"feature": "역이용객수", "value": 1e7, "shap": -0.04, "text": "가까운 역 이용객 연 1,000만 명 (상위 13%)"}],
+           "positive_factors": [], "negative_factors": []}
+    monkeypatch.setitem(predictor.area_scores, ("전포2동", "카페", False), row)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포2동"], category="카페"), "전포2동 카페는 60.0점이에요."]
+    body = chat(api, "전포2동 카페").json()
+    assert [f["label"] for f in body["prediction"]["positives"]] == ["가장 가까운 역까지 100m (가까운 쪽 상위 5%)"]
+    assert body["prediction"]["negatives"] == []  # 0개여도 빈 목록으로 내려간다
+    assert "역 이용객" not in gemini.calls[1]["contents"] and "카페 90곳" not in gemini.calls[1]["contents"]
+
+
 def test_no_reason_left_means_no_sentence(api, gemini, monkeypatch):
     import predictor
     _set_dong_score(monkeypatch, "우1동", 28.5)

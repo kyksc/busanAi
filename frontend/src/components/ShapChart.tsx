@@ -33,6 +33,7 @@ export default function ShapChart({ prediction }: { prediction: PredictResponse 
         </span>
       </div>
 
+      {data.length === 0 && <p className="py-3 text-[13px] text-sub">이 결과에는 표시할 요인이 없어요.</p>}
       <ul className="relative" onMouseLeave={() => setHover(null)}>
         {/* 0 기준선 */}
         <span aria-hidden className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-garden-deep/35" />

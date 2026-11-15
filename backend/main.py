@@ -11,7 +11,8 @@ import llm
 from llm import ChatMessage
 from normalize import SUPPORTED_CATEGORIES, label_dongs, normalize_category, resolve_dong
 import predictor
-from predictor import load_area_scores, predict_survival
+from predictor import (COMMON_SENSE_DIRECTION, factor_level, load_area_scores,  # noqa: F401 (테스트에서 main.* 로 씀)
+                       predict_survival, reads_against_common_sense)
 
 MAX_COMPARE_DONGS = 3  # 사용자가 직접 나열한 동네는 3곳까지 ('대연동' 처럼 법정동을 펼친 행정동 수는 세지 않는다)
 
@@ -97,47 +98,10 @@ SIMILAR_GAP = 5  # 구역 점수와 동 점수 차이가 이보다 작으면 '�
 # (남는 건 반경 300m 가게 수·밀도, 역, 건물, 병의원처럼 자리마다 다른 피처)
 AREA_WIDE_FEATURES = {"구", "동총인구", "20대비율", "30-40대비율", "1인가구비율", "세대당인구", "동점포증감률", "업종점포증감률"}
 
-# 요인마다 '상식적으로 좋은 방향' (+1: 값이 클수록 좋아 보임, -1: 클수록 나빠 보임). 없는 피처는 방향이 애매 → 그대로 쓴다.
-# 상식과 반대로 작용한 요인(좋아 보이는 값이 '낮춘 요인', 나빠 보이는 값이 '올린 요인')은 이유 문장에서 뺀다.
-# 모델이 틀린 게 아니라 다른 요인과 얽혀서 생긴 결과지만(예: 역 이용객이 많은 곳은 같은 업종 가게도 많다), 문장만 보면 오해를 부른다
-COMMON_SENSE_DIRECTION = {
-    "역이용객수": +1,           # 이용객 많음 = 손님 많음
-    "최근접역거리": -1,         # 역에서 멀수록 불리
-    "대로변여부": +1,           # 대로변 = 눈에 잘 띔
-    "반경300m_동종업종수": -1,  # 같은 업종 가게 많음 = 경쟁
-    "반경300m_밀도": -1,        # 주변 가게 중 같은 업종 비율 높음 = 경쟁 (카페거리처럼 모여서 손님을 끄는 면도 있지만 경쟁 쪽으로 본다)
-    "동총인구": +1,
-    "이동_대_인구비": +1, "업종관련_점포당이동량": +1,  # 유동인구 많음
-    "동업종_점포당일매출": +1, "동업종_매출_대_인구": +1,  # 업종 매출 많음
-}
-# 방향을 정하지 않은(애매해서 그대로 두는) 피처: 반경300m_전체점포수(상권이 큼 vs 경쟁), 건물_*(연면적·층수·연식 등),
-#   반경300m_의원수·반경1km_병원병상수·최근접_종합병원거리(생활상권 신호 vs 상권 성격과 무관), 20대·30~40대 비율(업종마다 다름)
-
-def factor_level(factor: dict):
-    """요인 문장의 백분위로 값이 큰 쪽(+1)인지 작은 쪽(-1)인지. '(상위 12%)' → +1, '(하위 18%)' → -1,
-    거리 문장은 '(먼 쪽 상위 …)' → +1, '(가까운 쪽 상위 …)' → -1. 대로변은 문장으로. 알 수 없으면 None."""
-    label = factor["label"]
-    for marker, level in (("(먼 쪽 상위", +1), ("(가까운 쪽 상위", -1), ("(상위", +1), ("(하위", -1)):
-        if marker in label:
-            return level
-    if label == "대로변 위치":
-        return +1
-    if label == "대로변이 아님":
-        return -1
-    return None
-
-def reads_against_common_sense(factor: dict):
-    direction = COMMON_SENSE_DIRECTION.get(factor["feature"].rstrip("_"))
-    level = factor_level(factor)
-    if direction is None or level is None:
-        return False
-    effect = 1 if factor["value"] > 0 else -1  # 올린 요인 +1, 낮춘 요인 -1
-    return direction * level != effect
-
 def local_reasons(factors: list[dict], k: int = 2):
     labels = [f["label"] for f in factors
-              if f["feature"].rstrip("_") not in AREA_WIDE_FEATURES and not f["feature"].startswith("factor_")
-              and not reads_against_common_sense(f)]
+              if f["feature"].rstrip("_") not in AREA_WIDE_FEATURES and not f["feature"].startswith(("factor_", "건물_"))
+              and not reads_against_common_sense(f)]  # 건물 크기·연식 등은 골목과 동의 차이를 설명하는 이유로 약하다 (사용자 결정)
     return labels[:k]
 
 def area_vs_dong_note(area_pred: dict, dongs: list[str], franchise: bool):

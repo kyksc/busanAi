@@ -128,13 +128,53 @@ def feature_of(text: str):
         return "구"
     return None
 
+# 요인마다 '상식적으로 좋은 방향' (+1: 값이 클수록 좋아 보임, -1: 클수록 나빠 보임). 없는 피처는 방향이 애매 → 그대로 쓴다.
+# 상식과 반대로 작용한 요인(좋아 보이는 값이 '낮춘 요인', 나빠 보이는 값이 '올린 요인')은 응답에서 뺀다
+# (결과 카드 요인 목록·Gemini 입력·골목 이유 문장 모두 이 목록을 쓴다. 2026-11-15 사용자 결정).
+# 모델이 틀린 게 아니라 다른 요인과 얽혀서 생긴 결과지만(예: 역 이용객이 많은 곳은 같은 업종 가게도 많다), 문장만 보면 오해를 부른다
+COMMON_SENSE_DIRECTION = {
+    "역이용객수": +1,           # 이용객 많음 = 손님 많음
+    "최근접역거리": -1,         # 역에서 멀수록 불리
+    "대로변여부": +1,           # 대로변 = 눈에 잘 띔
+    "반경300m_동종업종수": -1,  # 같은 업종 가게 많음 = 경쟁
+    "반경300m_밀도": -1,        # 주변 가게 중 같은 업종 비율 높음 = 경쟁 (카페거리처럼 모여서 손님을 끄는 면도 있지만 경쟁 쪽으로 본다)
+    "동총인구": +1,
+    "이동_대_인구비": +1, "업종관련_점포당이동량": +1,  # 유동인구 많음
+    "동업종_점포당일매출": +1, "동업종_매출_대_인구": +1,  # 업종 매출 많음
+}
+# 방향을 정하지 않은(애매해서 그대로 두는) 피처: 반경300m_전체점포수(상권이 큼 vs 경쟁), 건물_*(연면적·층수·연식 등),
+#   반경300m_의원수·반경1km_병원병상수·최근접_종합병원거리(생활상권 신호 vs 상권 성격과 무관), 20대·30~40대 비율(업종마다 다름)
+
+def factor_level(factor: dict):
+    """요인 문장의 백분위로 값이 큰 쪽(+1)인지 작은 쪽(-1)인지. '(상위 12%)' → +1, '(하위 18%)' → -1,
+    거리 문장은 '(먼 쪽 상위 …)' → +1, '(가까운 쪽 상위 …)' → -1. 대로변은 문장으로. 알 수 없으면 None."""
+    label = factor["label"]
+    for marker, level in (("(먼 쪽 상위", +1), ("(가까운 쪽 상위", -1), ("(상위", +1), ("(하위", -1)):
+        if marker in label:
+            return level
+    if label == "대로변 위치":
+        return +1
+    if label == "대로변이 아님":
+        return -1
+    return None
+
+def reads_against_common_sense(factor: dict):
+    direction = COMMON_SENSE_DIRECTION.get(factor["feature"].rstrip("_"))
+    level = factor_level(factor)
+    if direction is None or level is None:
+        return False
+    effect = 1 if factor["value"] > 0 else -1  # 올린 요인 +1, 낮춘 요인 -1
+    return direction * level != effect
+
 # 점수표 row 의 positive/negative = [{feature, value, shap, text}] (PR #3 부터, predict() 와 같은 형식).
 #   예전 점수표처럼 positive_factors 문장만 있으면 순위만 나타내는 임시 값(±0.03, ±0.02, ±0.01)을 쓴다.
 RANK_PLACEHOLDER = [0.03, 0.02, 0.01]
 
 def to_factors(items: list, sign: int, used: set):
     factors = []
-    for i, item in enumerate(items[:3]):
+    for i, item in enumerate(items):
+        if len(factors) == 3:
+            break
         text = item["text"] if isinstance(item, dict) else item
         if isinstance(item, dict) and item.get("shap") is not None:
             value = float(item["shap"])
@@ -143,6 +183,8 @@ def to_factors(items: list, sign: int, used: set):
         else:
             value = sign * RANK_PLACEHOLDER[i]
         feature = (item.get("feature") if isinstance(item, dict) else None) or feature_of(text) or f"factor_{i}"
+        if reads_against_common_sense({"feature": feature, "label": text, "value": value}):
+            continue  # 예: '역 이용객 상위 13%' 가 점수를 낮춤 → 상식과 반대라 카드·Gemini 에서 뺀다 (모델이 틀린 건 아님)
         while feature in used:  # 프론트가 feature 를 React key 로 쓰므로 응답 안에서 겹치지 않게
             feature += "_"
         used.add(feature)
