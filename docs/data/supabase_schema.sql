@@ -71,9 +71,10 @@ create table if not exists closure_stats (
   primary key (city, obs_year, industry, gu, dong)
 );
 
--- 모델 예측 결과 (백엔드/모델 담당이 채운다): 동 x 업종 점수. 서울 점수를 넣을 때 city 열을 더할지 모델·백엔드와 정할 것
+-- 모델 예측 결과 (백엔드/모델 담당이 채운다): 동 x 업종 점수. 2026-11-15 서울 점수도 city 열로 나눠 넣기로 함
 create table if not exists dong_prediction_scores (
-  gu         text not null,
+  city       text not null,              -- '부산' / '서울'
+  gu         text not null,              -- 다른 표처럼 도시 이름 없이 ('중구'). 모델 점수표의 '서울 중구'는 city='서울', gu='중구'로 나눠 넣는다
   dong       text not null,
   industry   text not null,
   score      double precision,           -- 0~100
@@ -81,7 +82,7 @@ create table if not exists dong_prediction_scores (
   grid_count int,                        -- 계산에 쓴 100m 격자 수
   model_ver  text,
   created_at timestamptz default now(),
-  primary key (gu, dong, industry)
+  primary key (city, gu, dong, industry)
 );
 
 -- ---- 읽기 전용 접근 (PRD 10장: 키워드 차단 + 읽기 전용 계정 + RLS 이중 강제) ----
