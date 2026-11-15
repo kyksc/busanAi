@@ -1,4 +1,4 @@
-"""골목형 별칭(해리단길 등)의 구역 다각형 초안을 만들고, 구역 안 2024-12 점포 자리 수를 센다.
+"""골목형 별칭(해리단길 등) 7곳의 구역 다각형 초안을 만들고, 구역 안 2024-12 점포 자리 수를 센다.
 
 왜: 채팅은 '해리단길' 을 행정동(우1동) 점수로 답하는데, 우1동에는 해운대역 아래 구남로·해수욕장 상권이 섞여 있다.
     별칭 구역 안 자리만으로 점수를 따로 내려면 먼저 구역이 필요하다 (점수 계산은 다음 단계).
@@ -8,7 +8,10 @@
   - roads: 출처가 말하는 도로 (OpenStreetMap 선 모양, Nominatim)
   - path:  출처가 말하는 랜드마크를 순서대로 이은 선 (서리단길·의리단길처럼 '○~○ 잇는 길')
   - hull=True 면 재료 전체의 볼록 껍질로 면을 만든다 (점포가 흩어진 골목 상권)
+  - exclude_roads: 그 큰길 양옆 30m(큰길에 면한 상가)는 구역에서 뺀다
 근거 출처는 backend/normalize.py DONG_ALIASES 주석과 같다 (2026-11-15 조사).
+광리단길·범리단길·서리단길은 구역 안 자리가 너무 적어(4개 업종 모두 10곳 미만) 구역 점수 대상에서 뺐다
+(2026-11-15 사용자 결정). 채팅에서는 DONG_ALIASES 의 행정동 점수로 답한다.
 
 실행 (pandas·pyarrow·shapely 필요):
   python scripts/build_alias_areas.py            # OSM 캐시가 없으면 Nominatim 조회 (1초 간격)
@@ -45,17 +48,16 @@ AREAS = [
          roads=["우동1로20번길", "우동1로20번가길", "우동1로38번길", "우동1로38번가길"]),
     dict(name="전포카페거리", aliases=["전리단길", "전포공구길"], shops=["전리단", "전포카페", "공구길"], hull=True, buffer_m=30,
          roads=["전포대로199번길", "전포대로209번길", "서전로38번길", "서전로46번길", "서전로58번길", "서전로68번길", "동천로108번길"]),
-    dict(name="광리단길", aliases=[], shops=["광리단"], hull=False, buffer_m=50, roads=["수영로510번길"]),
     dict(name="깡리단길", aliases=["깡통시장", "부평깡통시장"], shops=["깡통", "깡리단"], hull=True, buffer_m=30,
          roads=["중구로47번길", "중구로43번길", "중구로33번길"]),
     dict(name="부리단길", aliases=["부산대앞", "부대앞"], shops=["부리단"], hull=False, buffer_m=80, roads=["부산대학로"]),
-    dict(name="범리단길", aliases=[], shops=["범리단"], hull=False, buffer_m=50, roads=["범어사로"]),
-    dict(name="서리단길", aliases=[], shops=["서리단"], hull=False, buffer_m=60,
-         path=["비석문화마을", "임시수도기념관", "동아대학교 석당박물관"]),
-    # 구역 점수는 핵심 거리(수영동 쪽 망미번영로52번길·연수로357번길 일대)만. 망미역·F1963 쪽은 뺀다 (2026-11-15 사용자 결정)
+    # 구역 점수는 핵심 거리만 (2026-11-15 사용자 결정): "망미번영로52번길 일대, 주택가를 개조한 카페·소품숍·책방·공방·갤러리가
+    # 골목골목 자리 잡은 곳". 52번길과 거기서 갈라지는 주택가 골목(폭 60m)만 넣고, 큰길(연수로·망미번영로·수영로)에 면한 상가와
+    # 연수로357번길(52번길에서 약 300m 북쪽), 망미역·F1963 쪽은 뺀다. 이름에 '망미단'이 들어간 가게 2곳은
+    # 좌수영로101번길(망미2동)·연수로357번길에 있어 구역을 그쪽으로 끌기 때문에 기준 점포로 쓰지 않는다.
     # 채팅 별칭의 행정동 목록(수영동·망미1·2동)은 그대로 둔다
-    dict(name="망미단길", aliases=["망리단길"], shops=["망미단", "망리단"], hull=True, buffer_m=30, clip=["수영동"],
-         roads=["망미번영로52번길", "연수로357번길"]),
+    dict(name="망미단길", aliases=["망리단길"], shops=[], hull=False, buffer_m=60, clip=["수영동"],
+         roads=["망미번영로52번길"], exclude_roads=["연수로", "망미번영로", "수영로@수영동", "수영로@망미동"]),
     dict(name="하리단길", aliases=[], shops=["하리단"], hull=True, buffer_m=60,
          roads=["낙동남로1423번길"], path=[("하단", "railway"), "에덴공원"]),
     # 부산시 자료: 가야대로에서 동의대로 이어지는 '대학로' (도로명도 대학로, 가야1동)
@@ -86,9 +88,12 @@ def nominatim(q):
     return cache[q]
 
 def road_lines(name, gu):
-    """도로 이름이 정확히 같고 그 구에 있는 OSM 선만."""
+    """도로 이름이 정확히 같고 그 구에 있는 OSM 선만.
+    '수영로@수영동' 처럼 쓰면 '수영로 수영동' 으로 찾는다 (긴 도로는 검색 결과 10개 안에 그 구간이 안 나올 수 있다)."""
+    query = name.replace("@", " ")
+    name = name.split("@")[0]
     geoms = []
-    for r in nominatim(name):
+    for r in nominatim(query):
         if r.get("name") == name and gu in r["display_name"] and r["geojson"]["type"] in ("LineString", "MultiLineString"):
             geoms.append(shape(r["geojson"]))
     return geoms
@@ -115,7 +120,7 @@ sites = pd.read_parquet(PARQUET_DIR / "test.parquet", columns=cols)  # 관측시
 for df in (history, sites):
     df["위도"] = pd.to_numeric(df["위도"], errors="coerce")
     df["경도"] = pd.to_numeric(df["경도"], errors="coerce")
-sites = sites[(sites["인허가_매칭"] == 1) & (sites["건물_상태"] == "정상")].dropna(subset=["위도", "경도"])  # 동 점수표와 같은 모집단
+sites = sites[sites["건물_상태"] == "정상"].dropna(subset=["위도", "경도"])  # 동 점수표(notebooks/11)·build_alias_scores.py 와 같은 모집단
 names = history["상호명"].fillna("") + " " + history["지점명"].fillna("")
 
 
@@ -126,7 +131,7 @@ for a in AREAS:
     gu = ADMIN_DONGS[dongs[0]]["gu"]
     clip = unary_union([boundary[d] for d in dongs])
 
-    shop_rows = history[names.str.contains("|".join(a["shops"])) & history["행정동명"].isin(dongs)]
+    shop_rows = history[names.str.contains("|".join(a["shops"])) & history["행정동명"].isin(dongs)] if a["shops"] else history.iloc[:0]
     shop_rows = shop_rows[~shop_rows["상호명"].isin(a.get("exclude_shops", []))]
     shop_rows = shop_rows.drop_duplicates(subset=["위도", "경도"]).dropna(subset=["위도", "경도"])
     parts = [Point(x, y) for x, y in zip(shop_rows["경도"], shop_rows["위도"])]
@@ -143,7 +148,10 @@ for a in AREAS:
     geom_m = unary_union([to_m(p) for p in parts])
     if a["hull"]:
         geom_m = geom_m.convex_hull
-    area = to_deg(geom_m.buffer(a["buffer_m"])).intersection(clip)
+    area_m = geom_m.buffer(a["buffer_m"])
+    for r in a.get("exclude_roads", []):
+        area_m = area_m.difference(unary_union([to_m(line) for line in road_lines(r, gu)]).buffer(30))
+    area = to_deg(area_m).intersection(clip)
 
     inside = sites[[area.contains(Point(x, y)) for x, y in zip(sites["경도"], sites["위도"])]]
     counts = inside["업종"].value_counts().to_dict()
@@ -156,7 +164,7 @@ for a in AREAS:
             "anchor_shops": int(len(shop_rows)),
             "anchors": [[round(x, 6), round(y, 6), n] for x, y, n in zip(shop_rows["경도"], shop_rows["위도"], shop_rows["상호명"])],
             "area_m2": round(to_m(area).area),
-            "method": {k: a.get(k) for k in ("shops", "exclude_shops", "roads", "path", "points", "hull", "buffer_m", "clip")},
+            "method": {k: a.get(k) for k in ("shops", "exclude_shops", "roads", "exclude_roads", "path", "points", "hull", "buffer_m", "clip")},
         },
         "geometry": mapping(area),
     })

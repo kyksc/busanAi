@@ -50,6 +50,7 @@ model/*
 !model/score_ref.json
 !model/area_scores.json
 !model/dongs.json
+!model/alias_scores.json
 !model/*.py
 !model/CLAUDE.md
 
