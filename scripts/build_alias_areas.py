@@ -9,6 +9,8 @@
   - path:  출처가 말하는 랜드마크를 순서대로 이은 선 (서리단길·의리단길처럼 '○~○ 잇는 길')
   - hull=True 면 재료 전체의 볼록 껍질로 면을 만든다 (점포가 흩어진 골목 상권)
   - exclude_roads: 그 큰길 양옆 30m(큰길에 면한 상가)는 구역에서 뺀다
+  - addr_roads: 도로명주소가 그 길인 점포 좌표 (OSM 에 도로가 없을 때, 예: 흰여울길)
+  - scripts/alias_areas_manual.geojson 에 같은 이름 구역이 있으면 위 재료 대신 그 모양을 쓴다 (사용자가 지도에서 고친 범위)
 근거 출처는 backend/normalize.py DONG_ALIASES 주석과 같다 (2026-11-15 조사).
 광리단길·범리단길·서리단길은 구역 안 자리가 너무 적어(4개 업종 모두 10곳 미만) 구역 점수 대상에서 뺐다
 (2026-11-15 사용자 결정). 채팅에서는 DONG_ALIASES 의 행정동 점수로 답한다.
@@ -37,6 +39,10 @@ PARQUET_DIR = ROOT / "data" / "processed" / "T_bc3h 최종"
 BOUNDARY = ROOT / "data" / "raw" / "busan_dong_boundary" / "busan_dong.geojson"
 CACHE = ROOT / "scripts" / "alias_areas_osm_cache.json"
 OUT = ROOT / "backend" / "data" / "alias_areas.geojson"
+# 사용자가 지도에서 직접 고친 구역 (확인용 지도의 'GeoJSON 저장' 결과). 이름이 같은 구역은 자동 초안 대신 이 모양을 쓴다
+MANUAL = ROOT / "scripts" / "alias_areas_manual.geojson"
+# draft=True 구역(검토 중)은 서비스용 OUT 에 넣지 않고 여기에만 쓴다 (git 밖, 확인용 지도 재료)
+DRAFT_OUT = ROOT / "data" / "interim" / "alias_areas_draft.geojson"
 
 sys.path.insert(0, str(ROOT / "backend"))
 from normalize import ADMIN_DONGS, DONG_ALIASES  # noqa: E402
@@ -61,6 +67,12 @@ AREAS = [
     dict(name="하리단길", aliases=[], shops=["하리단"], hull=True, buffer_m=60,
          roads=["낙동남로1423번길"], path=[("하단", "railway"), "에덴공원"]),
     # 부산시 자료: 가야대로에서 동의대로 이어지는 '대학로' (도로명도 대학로, 가야1동)
+    # 검토 중 (draft): 영도구 흰여울문화마을. 근거: 나무위키·여행 기사 — 영선동4가, 흰여울길(절벽 위 골목)이 마을 핵심,
+    # 마을 끝 바위터널(흰여울해안터널)·이송도전망대, 대표 주소 흰여울길 379. 절영해안산책로는 터널 이후 중리까지 2km 라 빼고,
+    # OSM 에 흰여울길 도로가 없어 주소가 흰여울길인 점포 좌표로 대신한다. 절영로(마을 바로 위 큰길) 양옆 30m 를 빼면
+    # 흰여울길 가게까지 잘려 나가서(절벽 위 좁은 마을) 빼지 않았다 — 지도에서 직접 다듬을 곳
+    dict(name="흰여울문화마을", aliases=["흰여울마을"], shops=[], addr_roads=["영도구 흰여울길"], hull=True, buffer_m=35,
+         points=["흰여울문화마을", "흰여울해안터널", "이송도전망대"], draft=True),
     dict(name="의리단길", aliases=[], shops=["의리단"], hull=False, buffer_m=40, roads=["대학로", "대학로36번길"]),
 ]
 CHAT_CATEGORIES = ("카페", "편의점", "미용실", "치킨")
@@ -114,7 +126,7 @@ for f in json.loads(BOUNDARY.read_text(encoding="utf-8"))["features"]:
     _b.setdefault(f["properties"]["dong"], []).append(shape(f["geometry"]))
 boundary = {k: unary_union(v) for k, v in _b.items()}
 
-cols = ["상호명", "지점명", "행정동명", "업종", "위도", "경도", "인허가_매칭", "건물_상태"]
+cols = ["상호명", "지점명", "행정동명", "업종", "위도", "경도", "인허가_매칭", "건물_상태", "도로명주소"]
 history = pd.concat([pd.read_parquet(PARQUET_DIR / f, columns=cols) for f in ("train.parquet", "val.parquet", "test.parquet")])
 sites = pd.read_parquet(PARQUET_DIR / "test.parquet", columns=cols)  # 관측시점 2024-12 = 동 점수표와 같은 시점
 for df in (history, sites):
@@ -125,6 +137,8 @@ names = history["상호명"].fillna("") + " " + history["지점명"].fillna("")
 
 
 # ---------- 구역 만들기 ----------
+manual = {f["properties"]["name"]: shape(f["geometry"])
+          for f in (json.loads(MANUAL.read_text(encoding="utf-8"))["features"] if MANUAL.exists() else [])}
 features, report = [], []
 for a in AREAS:
     dongs = list(a.get("clip") or DONG_ALIASES[a["name"]])  # 구역을 자를 행정동 (기본은 채팅 별칭과 같은 동)
@@ -134,6 +148,9 @@ for a in AREAS:
     shop_rows = history[names.str.contains("|".join(a["shops"])) & history["행정동명"].isin(dongs)] if a["shops"] else history.iloc[:0]
     shop_rows = shop_rows[~shop_rows["상호명"].isin(a.get("exclude_shops", []))]
     shop_rows = shop_rows.drop_duplicates(subset=["위도", "경도"]).dropna(subset=["위도", "경도"])
+    for road in a.get("addr_roads", []):
+        on_road = history[history["도로명주소"].str.contains(road + " ", na=False, regex=False) & history["행정동명"].isin(dongs)]
+        shop_rows = pd.concat([shop_rows, on_road.dropna(subset=["위도", "경도"]).drop_duplicates(subset=["위도", "경도"])])
     parts = [Point(x, y) for x, y in zip(shop_rows["경도"], shop_rows["위도"])]
     for r in a.get("roads", []):
         lines = road_lines(r, gu)
@@ -152,6 +169,8 @@ for a in AREAS:
     for r in a.get("exclude_roads", []):
         area_m = area_m.difference(unary_union([to_m(line) for line in road_lines(r, gu)]).buffer(30))
     area = to_deg(area_m).intersection(clip)
+    if a["name"] in manual:  # 사용자가 지도에서 고친 범위가 있으면 그걸 쓴다
+        area = manual[a["name"]].intersection(clip)
 
     inside = sites[[area.contains(Point(x, y)) for x, y in zip(sites["경도"], sites["위도"])]]
     counts = inside["업종"].value_counts().to_dict()
@@ -164,18 +183,23 @@ for a in AREAS:
             "anchor_shops": int(len(shop_rows)),
             "anchors": [[round(x, 6), round(y, 6), n] for x, y, n in zip(shop_rows["경도"], shop_rows["위도"], shop_rows["상호명"])],
             "area_m2": round(to_m(area).area),
-            "method": {k: a.get(k) for k in ("shops", "exclude_shops", "roads", "exclude_roads", "path", "points", "hull", "buffer_m", "clip")},
+            "method": {k: a.get(k) for k in ("shops", "exclude_shops", "addr_roads", "roads", "exclude_roads", "path", "points",
+                                             "hull", "buffer_m", "clip")} | {"manual": a["name"] in manual},
+            "draft": bool(a.get("draft")),
         },
         "geometry": mapping(area),
     })
     chat = " ".join(f"{c} {counts.get(c, 0)}" for c in CHAT_CATEGORIES)
-    report.append((a["name"], len(shop_rows), len(inside), sum(v >= MIN_SITES for v in counts.values()), chat, round(to_m(area).area / 1e4, 1)))
+    report.append((a["name"] + (" (검토 중)" if a.get("draft") else "") + (" (직접 고침)" if a["name"] in manual else ""), len(shop_rows), len(inside), sum(v >= MIN_SITES for v in counts.values()), chat, round(to_m(area).area / 1e4, 1)))
 
 CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-OUT.write_text(json.dumps({"type": "FeatureCollection", "how": __doc__.split("\n\n")[2], "features": features},
+how = __doc__.split("\n\n")[2]
+OUT.write_text(json.dumps({"type": "FeatureCollection", "how": how, "features": [f for f in features if not f["properties"]["draft"]]},
                           ensure_ascii=False), encoding="utf-8")
+DRAFT_OUT.parent.mkdir(parents=True, exist_ok=True)
+DRAFT_OUT.write_text(json.dumps({"type": "FeatureCollection", "how": how, "features": features}, ensure_ascii=False), encoding="utf-8")
 
 print(f"{'구역':<8} 기준점포 자리 {MIN_SITES}곳이상업종  채팅4업종  면적(ha)")
 for r in report:
     print(f"{r[0]:<8} {r[1]:>4} {r[2]:>5} {r[3]:>4}   {r[4]}  {r[5]}")
-print(f"→ {OUT.relative_to(ROOT)}")
+print(f"→ {OUT.relative_to(ROOT)} (서비스용), {DRAFT_OUT.relative_to(ROOT)} (검토 중 포함)")
