@@ -90,6 +90,11 @@ def dong_question(result):
         return f"부산에서 '{result.query}' 동을 찾지 못했어요. 현재는 부산 지역만 분석할 수 있어요. 동 이름을 다시 확인해주세요."
     return None
 
+def compare_needs_more(intent, raw_dongs, dongs):
+    if len(raw_dongs) == 1:
+        return ChatResponse(intent=intent, reply=f"'{raw_dongs[0]}'와(과) 비교할 동네를 하나 더 알려주세요!")
+    return ChatResponse(intent=intent, reply=f"말씀하신 곳이 모두 {dongs[0]}(으)로 확인돼요. 비교할 다른 동네를 알려주세요!")
+
 def unsupported_category_reply(category: str):
     return f"죄송해요, '{category}'은(는) 아직 분석할 수 없어요. 현재는 {', '.join(SUPPORTED_CATEGORIES)} 4개 업종만 분석할 수 있어요."
 
@@ -132,6 +137,9 @@ def predict(request: PredictRequest):
     if category not in SUPPORTED_CATEGORIES:
         raise HTTPException(status_code=422, detail=unsupported_category_reply(request.category))
     result = resolve_dong(request.dong)
+    area = predictor.alias_area(result.alias_key) if result else None
+    if area and (prediction := predictor.predict_alias(area, category, request.franchise)):
+        return prediction  # '해리단길' → 해리단길 구역 점수 (구역 안 자리가 적으면 아래 동 기준으로)
     if result is None or result.status != "ok":
         detail = dong_question(result) if result else "동 이름을 입력해주세요."
         raise HTTPException(status_code=422, detail=detail)
@@ -180,33 +188,54 @@ def chat_with_ai(request: ChatRequest):
         notes.append(f"비교는 최대 {MAX_COMPARE_DONGS}곳까지 가능해서 앞의 {MAX_COMPARE_DONGS}곳만 분석했어요.")
         raw_dongs = raw_dongs[:MAX_COMPARE_DONGS]
 
-    dongs, groups = [], []
+    resolved = []
     for raw in raw_dongs:
         result = resolve_dong(raw)
         if not result.dongs:  # 구가 다른 동명이동('송정동')·구 이름·부산 밖 → 되묻기
             return ChatResponse(intent=intent, reply=dong_question(result))
-        if result.alias:  # '해리단길' → 우1동 / '망미단길' → 수영동·망미1동·망미2동 (점수는 행정동 단위라 기준 동을 밝힌다)
+        resolved.append(result)
+    dongs = list(dict.fromkeys(d for r in resolved for d in r.dongs))
+
+    if not category:
+        if intent == "compare" and len(dongs) < 2 and not any(predictor.alias_area(r.alias_key) for r in resolved):
+            return compare_needs_more(intent, raw_dongs, dongs)
+        return ChatResponse(intent=intent, reply=f"'{', '.join(raw_dongs)}'의 어떤 업종 상권을 분석해드릴까요? ({', '.join(SUPPORTED_CATEGORIES)})")
+
+    # 분석 대상 = 별칭 구역(구역 점수가 있을 때) 또는 행정동. 말한 순서대로, 겹치면 한 번만
+    targets, groups = [], []  # targets: ("area" | "dong", 이름)
+    for result in resolved:
+        area = predictor.alias_area(result.alias_key) if result.alias else None
+        if area and predictor.predict_alias(area, category, analyzed.franchise):
+            # '해리단길' → 우1동 전체가 아니라 해리단길 구역 안 가게 자리만으로 매긴 점수
+            groups.append(f"'{result.query}'은(는) {area} 구역 안 {category} 자리 {predictor.alias_sites(area, category)}곳으로 분석했어요.")
+            targets.append(("area", area))
+            continue
+        if area and predictor.alias_sites(area, category) < predictor.alias_min_sites:  # 구역은 있지만 그 업종 자리가 적다 → 동 점수로 대신
+            groups.append(f"'{result.query}' 구역 안 {category} 자리는 {predictor.alias_sites(area, category)}곳뿐이라 표본이 적어 "
+                          f"{', '.join(result.dongs)} 점수로 답합니다.")
+        elif result.alias:  # 구역 점수 대상이 아닌 지명 별칭 ('서면' → 부전1·2동) — 점수는 행정동 단위라 기준 동을 밝힌다
             where = f"{result.dongs[0]} 기준으로" if len(result.dongs) == 1 else f"행정동 {len(result.dongs)}곳({', '.join(result.dongs)})에 걸쳐 있어 모두"
             groups.append(f"'{result.query}'은(는) {where} 분석했어요.")
         elif result.status == "legal_group":  # '대연동' → 소속 행정동 전부 (상위 몇 개만 고르지 않는다)
             groups.append(f"'{result.query}'은(는) 행정동 {len(result.dongs)}곳({', '.join(result.dongs)})으로 나뉘어 있어 모두 분석했어요.")
-        dongs += [d for d in result.dongs if d not in dongs]
+        targets += [("dong", d) for d in result.dongs]
+    targets = list(dict.fromkeys(targets))
+    dongs = [name for _, name in targets]  # 답변·데이터 부족 목록에 쓰는 이름 (구역 이름 포함)
 
-    if intent == "compare" and len(dongs) < 2:
-        if len(raw_dongs) == 1:
-            return ChatResponse(intent=intent, reply=f"'{raw_dongs[0]}'와(과) 비교할 동네를 하나 더 알려주세요!")
-        return ChatResponse(intent=intent, reply=f"말씀하신 곳이 모두 {dongs[0]}(으)로 확인돼요. 비교할 다른 동네를 알려주세요!")
-    if not category:
-        return ChatResponse(intent=intent, reply=f"'{', '.join(raw_dongs)}'의 어떤 업종 상권을 분석해드릴까요? ({', '.join(SUPPORTED_CATEGORIES)})")
-    if len(dongs) >= 2:
+    if intent == "compare" and len(targets) < 2:
+        return compare_needs_more(intent, raw_dongs, dongs)
+    if len(targets) >= 2:
         intent = "compare"
 
     # 점수가 없는 동(같은 업종 자리 5곳 미만)은 빼지 않고 '데이터 부족'으로 따로 모은다. 나머지 동은 정상으로 답한다
     predictions, no_data = [], []
-    for dong in dongs:
-        prediction = predict_survival(dong, category, analyzed.franchise)
+    for kind, name in targets:
+        if kind == "area":
+            prediction = predictor.predict_alias(name, category, analyzed.franchise)
+        else:
+            prediction = predict_survival(name, category, analyzed.franchise)
         if prediction is None:
-            no_data.append(dong)
+            no_data.append(name)
         else:
             predictions.append(prediction)
 

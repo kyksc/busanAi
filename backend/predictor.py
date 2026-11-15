@@ -9,6 +9,9 @@ from pathlib import Path
 # 실행 위치(CWD)와 무관하게 repo 루트의 model/ 폴더를 가리킨다
 MODEL_DIR = Path(__file__).resolve().parent.parent / "model"
 AREA_SCORES_PATH = MODEL_DIR / "area_scores.json"
+# 골목형 별칭 구역(해리단길 등) 점수표 — scripts/build_alias_scores.py. 구역 모양·자리 수는 alias_areas.geojson
+ALIAS_SCORES_PATH = MODEL_DIR / "alias_scores.json"
+ALIAS_AREAS_PATH = Path(__file__).resolve().parent / "data" / "alias_areas.geojson"
 
 area_scores = {}       # (행정동, 업종, 프랜차이즈) → row
 category_average = {}  # (업종, 프랜차이즈) → 점수 평균 (diffFromAvg 계산용)
@@ -29,6 +32,44 @@ def load_area_scores(path: Path | None = None):
     category_average = {k: sum(v) / len(v) for k, v in totals.items()}
     model_version = data.get("model_version")
     print(f"✅ 점수표 로드 완료! (모델 {model_version}, {len(area_scores)}행)")
+    load_alias_scores()
+
+# ==========================================
+# 별칭 구역 점수 ('해리단길' 은 우1동 전체가 아니라 해리단길 구역 안 가게 자리만으로 매긴 점수)
+# ==========================================
+alias_scores = {}       # (구역, 업종, 프랜차이즈) → row
+alias_area_of = {}      # 별칭 → 구역 ('전리단길' → '전포카페거리')
+alias_site_counts = {}  # (구역, 업종) → 구역 안 자리 수 (점수가 없을 때 '표본이 적어' 안내용)
+alias_min_sites = 10
+
+def load_alias_scores(path: Path | None = None, areas_path: Path | None = None):
+    global alias_scores, alias_area_of, alias_site_counts, alias_min_sites
+    path, areas_path = path or ALIAS_SCORES_PATH, areas_path or ALIAS_AREAS_PATH
+    alias_scores, alias_area_of, alias_site_counts = {}, {}, {}
+    if not path.exists() or not areas_path.exists():
+        print(f"⚠️ 별칭 구역 점수표 없음 ({path.name}) — 별칭은 동 점수로 답합니다")
+        return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("model_version") != model_version:  # 모델이 바뀌었는데 구역 점수표를 다시 안 만든 경우 섞지 않는다
+        print(f"⚠️ 별칭 구역 점수표 모델({data.get('model_version')})이 동 점수표({model_version})와 달라 쓰지 않습니다. "
+              "scripts/build_alias_scores.py 를 다시 실행하세요")
+        return
+    alias_scores = {(r["구역"], r["업종"], r["프랜차이즈"]): r for r in data["rows"]}
+    alias_min_sites = data.get("min_sites", alias_min_sites)
+    for f in json.loads(areas_path.read_text(encoding="utf-8"))["features"]:
+        p = f["properties"]
+        for name in [p["name"], *p["aliases"]]:
+            alias_area_of[name] = p["name"]
+        for category, n in p["sites_by_category"].items():
+            alias_site_counts[(p["name"], category)] = n
+    print(f"✅ 별칭 구역 점수표 로드 완료! (구역 {len(set(alias_area_of.values()))}곳, {len(alias_scores)}행)")
+
+def alias_area(alias_key: str | None):
+    """별칭 → 구역 이름. 구역 점수 대상이 아닌 별칭('서면', '광리단길')은 None."""
+    return alias_area_of.get(alias_key) if alias_key else None
+
+def alias_sites(area: str, category: str):
+    return alias_site_counts.get((area, category), 0)
 
 # ==========================================
 # 요인 문장 → 피처 키 (model/predict.py 의 FEATURE_TEXT 문장 형식을 거꾸로 읽는다)
@@ -100,6 +141,22 @@ def predict_survival(dong: str, category: str, franchise: bool = False):
         "category": category,
         "score": score,
         "diffFromAvg": round(score - category_average[(category, franchise)], 1),
+        "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
+        "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
+    }
+
+def predict_alias(area: str, category: str, franchise: bool = False):
+    """구역 점수 (predict_survival 과 같은 구조, dong 자리에 구역 이름). 구역 안 같은 업종 자리가 적으면(10곳 미만) None."""
+    row = alias_scores.get((area, category, franchise))
+    if row is None or not category_average:
+        return None
+    score = round(float(row["score"]), 1)
+    used = set()
+    return {
+        "dong": area,
+        "category": category,
+        "score": score,
+        "diffFromAvg": round(score - category_average[(category, franchise)], 1),  # 동 점수와 같은 잣대라 동 평균과 비교
         "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
         "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
     }

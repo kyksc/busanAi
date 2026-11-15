@@ -194,16 +194,53 @@ def test_every_dong_without_data(api, gemini):
 
 
 def test_alias_reply_says_which_dongs(api, gemini):
-    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
-    body = chat(api, "해리단길 카페 어때").json()
-    # 샘플 점수표에 우1동 카페가 없어 데이터 부족 답변 — 그래도 어느 동 기준인지 먼저 말한다
-    assert body["reply"].startswith("'해리단길'은(는) 우1동 기준으로 분석했어요.")
-    assert "우1동에는 카페 자리가 너무 적어서" in body["reply"]
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["흰여울마을"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "흰여울마을 카페 어때").json()
+    # 샘플 점수표에 영선2동 카페가 없어 데이터 부족 답변 — 그래도 어느 동 기준인지 먼저 말한다
+    assert body["reply"].startswith("'흰여울마을'은(는) 영선2동 기준으로 분석했어요.")
+    assert "영선2동에는 카페 자리가 너무 적어서" in body["reply"]
 
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["전리단길"], category="카페"), *GEMINI_DOWN]
     body = chat(api, "전리단길 카페 어때").json()
     assert body["reply"].startswith("'전리단길'은(는) 행정동 2곳(전포1동, 전포2동)에 걸쳐 있어 모두 분석했어요.")
     assert body["intent"] == "compare"
+
+
+# ---------- 별칭 구역 점수 (해리단길 = 우1동 전체가 아니라 해리단길 구역 안 자리만) ----------
+
+def test_alias_area_score_is_used(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "해리단길 카페 어때").json()
+    assert body["prediction"]["dong"] == "해리단길"
+    assert body["prediction"]["score"] == 52.8
+    assert body["reply"].startswith("'해리단길'은(는) 해리단길 구역 안 카페 자리 53곳으로 분석했어요.")
+
+
+def test_alias_area_with_few_sites_falls_back_to_dong(api, gemini):
+    # 해리단길 구역 안 편의점은 4곳(10곳 미만) → 우1동 점수로 대신 답하고 그 사실을 밝힌다
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="편의점"), *GEMINI_DOWN]
+    body = chat(api, "해리단길 편의점").json()
+    assert body["reply"].startswith("'해리단길' 구역 안 편의점 자리는 4곳뿐이라 표본이 적어 우1동 점수로 답합니다.")
+
+
+def test_alias_area_and_its_dong_can_be_compared(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["해리단길", "전포1동"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "해리단길이랑 전포1동 카페 비교").json()
+    assert [p["dong"] for p in body["comparison"]] == ["해리단길", "전포1동"]
+
+
+def test_predict_endpoint_uses_alias_area(api):
+    res = api.post("/predict", json={"dong": "해리단길", "category": "카페", "franchise": True})
+    assert res.status_code == 200 and res.json()["dong"] == "해리단길" and res.json()["score"] == 47.1
+
+
+def test_alias_scores_from_another_model_are_ignored(api, tmp_path):
+    import predictor
+    other = tmp_path / "alias.json"
+    other.write_text('{"model_version": "다른모델", "rows": []}', encoding="utf-8")
+    predictor.load_alias_scores(other)
+    assert predictor.alias_area("해리단길") is None
+    predictor.load_alias_scores()
 
 
 def test_mixed_legal_and_admin_dongs_are_all_expanded(api, gemini):

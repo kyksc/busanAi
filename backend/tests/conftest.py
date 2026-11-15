@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import llm  # noqa: E402
 
 SAMPLE_SCORES = Path(__file__).resolve().parent / "fixtures" / "area_scores_sample.json"
+SAMPLE_ALIAS_SCORES = Path(__file__).resolve().parent / "fixtures" / "alias_scores_sample.json"  # 해리단길 카페만
 
 
 class FakeResponse:
@@ -56,6 +57,7 @@ def api(monkeypatch):
     import predictor
 
     monkeypatch.setattr(predictor, "AREA_SCORES_PATH", SAMPLE_SCORES)
+    monkeypatch.setattr(predictor, "ALIAS_SCORES_PATH", SAMPLE_ALIAS_SCORES)  # 구역 모양·자리 수는 실제 alias_areas.geojson
     monkeypatch.setattr(auth, "SUPABASE_URL", None)
     with TestClient(main.app) as client:
         yield client

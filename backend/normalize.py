@@ -117,6 +117,7 @@ class DongResult:
     gu: str | None = None
     candidates: list[str] = field(default_factory=list)  # legal_group: 소속 행정동 전부 / ambiguous·district: 고를 수 있는 행정동
     alias: bool = False                                # 별칭('해리단길', '망미단길')으로 찾음 → 답변에 어느 동 기준인지 밝힌다
+    alias_key: str | None = None                       # 찾은 DONG_ALIASES 키 ('센텀동' → '센텀'). 구역 점수(predictor.alias_area) 조회용
 
     @property
     def dongs(self):
@@ -167,13 +168,15 @@ def resolve_dong(text: str | None):
 
     # 0) 별칭 → 그 지역이 걸친 행정동 전부. 별칭 뒤에 '동' 을 붙여 말한 경우도 별칭으로 본다 ('센텀동' → '센텀')
     key = name.replace("·", "").upper()  # 'biff광장' → 'BIFF광장'
-    alias = DONG_ALIASES.get(key) or (key.endswith("동") and DONG_ALIASES.get(key[:-1]))
+    if key not in DONG_ALIASES and key.endswith("동"):
+        key = key[:-1]
+    alias = DONG_ALIASES.get(key)
     if alias:
         dongs = [d for d in alias if gu is None or ADMIN_DONGS[d]["gu"] == gu]
         if not dongs:  # '수영구 해리단길' 처럼 구가 맞지 않음
             return DongResult("not_found", query)
         result = _result_from(query, dongs)
-        result.alias = True
+        result.alias, result.alias_key = True, key
         return result
 
     # 1) 행정동·법정동 이름과 정확히 일치
