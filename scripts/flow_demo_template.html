@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시간대별 생활인구 지도</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,600&display=swap" rel="stylesheet">
+<style>
+/* BIZU 사이트(frontend/src/index.css)와 같은 "Business Garden" 체계: 크림 종이 + 숲색 글자, Fraunces/DM Sans/DM Mono, 둥근 반투명 패널, 알약 버튼.
+   레이아웃: 위에 사이트 헤더, 시각·조작 패널, 아래 왼쪽 지도(+범례), 오른쪽 선택 동 패널. 폰 너비에서는 한 열 */
+:root {
+  --bg: #f5f0e4;
+  --surface: #fffcf4;
+  --ink: #0e3429;
+  --ink2: #3f5a50;
+  --muted: #5d7168;
+  --line: rgba(14, 52, 41, 0.14);
+  --accent: #1f6e55;
+  --on-accent: #f5f0e4;
+  --pill: #0e3429;
+  --border: #f5f0e4;
+  --shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 10px 30px -18px rgba(14, 52, 41, .25);
+  --display: "Fraunces", "Noto Serif KR", serif;
+  --font: "DM Sans", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --mono: "DM Mono", "Malgun Gothic", ui-monospace, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 400 14px/1.5 var(--font); font-variant-numeric: tabular-nums; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 크림 단색 배경 */
+.paper { position: fixed; inset: 0; z-index: -10; overflow: hidden; pointer-events: none; background: var(--bg); }
+
+/* 사이트 헤더(높이 65px, 반투명 + 블러) */
+.site { position: sticky; top: 0; z-index: 20; height: 65px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4vw; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(16px); }
+.brand { display: flex; flex-direction: column; line-height: 1; text-decoration: none; color: var(--ink); }
+.brand b { font-family: var(--display); font-size: 22px; font-weight: 700; }
+.brand span { margin-top: 6px; font-family: var(--mono); font-size: 8px; letter-spacing: .16em; text-transform: uppercase; opacity: .7; }
+.site .right { display: flex; align-items: center; gap: 24px; }
+.site .tag { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.navpill { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; padding: 6px 14px; border-radius: 999px; background: var(--pill); color: var(--bg); }
+
+.app { max-width: 1280px; margin: 0 auto; padding: 20px 16px 8px; display: flex; flex-direction: column; gap: 14px; }
+.panelx { border-radius: 22px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); }
+.mono { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+h1 { margin: 0; font-family: var(--display); font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+.sub { margin: 6px 0 0; color: var(--muted); }
+.sub b { color: var(--ink); font-weight: 600; }
+
+.controls { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.timebar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.clock { min-width: 104px; line-height: 1; }
+.clock b { display: block; font-family: var(--display); font-size: 54px; font-weight: 600; letter-spacing: -0.03em; }
+.clock span { display: block; margin-top: 6px; font-family: var(--mono); font-size: 10px; letter-spacing: .06em; color: var(--muted); }
+.play { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--pill); color: var(--bg); font-size: 15px; display: grid; place-items: center; flex: none; }
+.sliderbox { flex: 1 1 260px; min-width: 200px; }
+input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); height: 28px; }
+.ticks { display: flex; justify-content: space-between; font-family: var(--mono); color: var(--muted); font-size: 10px; letter-spacing: .04em; padding: 0 2px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.seg button { border: 0; background: transparent; padding: 5px 13px; border-radius: 999px; color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: .04em; transition: color .2s, background-color .2s; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--pill); color: var(--bg); }
+.toggles { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+.group { display: flex; align-items: center; gap: 8px; }
+.group .lab { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 14px; align-items: start; }
+.mapcard { padding: 0; overflow: hidden; background: #ffffff; --border: rgba(14, 52, 41, .28); }
+.mapwrap { position: relative; height: min(68vh, 640px); min-height: 380px; touch-action: none; }
+svg.map { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
+svg.map.drag { cursor: grabbing; }
+svg.map path { stroke: var(--border); stroke-width: 0.6px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+svg.map path.sel { stroke: var(--ink); stroke-width: 2.4px; }
+svg.map path.hov { stroke: var(--ink2); stroke-width: 1.4px; }
+.zoom { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; }
+.zoom button { min-width: 34px; height: 34px; padding: 0 8px; white-space: nowrap; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; font-family: var(--mono); font-size: 14px; line-height: 1; backdrop-filter: blur(8px); }
+.zoom button:hover { border-color: color-mix(in srgb, var(--ink) 40%, transparent); }
+.hint { position: absolute; left: 14px; top: 14px; font-family: var(--mono); font-size: 10px; letter-spacing: .04em; color: var(--muted); background: color-mix(in srgb, var(--surface) 85%, transparent); padding: 4px 10px; border-radius: 999px; }
+/* 사이트의 동 이름 라벨(.map-label)과 같은 짙은 알약 */
+.tip { position: absolute; pointer-events: none; background: var(--pill); color: var(--bg); border-radius: 14px; padding: 8px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(14, 52, 41, .3); display: none; white-space: nowrap; z-index: 3; }
+.tip b { display: block; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; margin-bottom: 2px; }
+
+.legend { padding: 14px 20px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.legend .bar { height: 12px; border-radius: 999px; border: 1px solid var(--line); }
+.legend .lt { display: flex; justify-content: space-between; color: var(--ink2); font-size: 12px; }
+.legend .cap { color: var(--muted); font-size: 12px; }
+.legend .range { color: var(--ink); font-size: 12px; }
+
+.panel { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+.panel h2 { margin: 0; font-family: var(--display); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+.panel .gu { display: block; margin-bottom: 4px; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; font-weight: 400; color: var(--muted); }
+.selrow { display: flex; gap: 8px; align-items: center; }
+.selrow label { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: none; }
+select { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--surface) 80%, transparent); padding: 7px 12px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.stat { border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.stat dt { font-family: var(--mono); font-size: 10px; letter-spacing: .05em; color: var(--muted); }
+.stat dd { margin: 4px 0 0; font-family: var(--display); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+.stat dd small { font-family: var(--font); font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--ink2); }
+.chartbox { border: 1px solid var(--line); border-radius: 16px; padding: 10px 8px 6px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.chartbox .ct { margin: 0 8px 4px; color: var(--ink2); font-size: 12px; }
+svg.chart { width: 100%; height: auto; display: block; touch-action: none; cursor: ew-resize; }
+svg.chart text { fill: var(--muted); font: 400 10px var(--mono); }
+svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+svg.chart .line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+svg.chart .area { fill: var(--accent); opacity: .14; }
+svg.chart .avg { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+svg.chart .now { stroke: var(--ink2); stroke-width: 1; }
+svg.chart .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+svg.chart .peak { fill: var(--bg); stroke: var(--accent); stroke-width: 2; }
+svg.chart text.pk { fill: var(--ink); font-weight: 500; }
+
+.note { color: var(--muted); font-size: 12px; padding: 6px 4px 18px; display: flex; flex-direction: column; gap: 4px; }
+
+@media (max-width: 900px) {
+  .main { grid-template-columns: minmax(0, 1fr); }
+  .mapwrap { height: 56vh; min-height: 320px; }
+  .clock b { font-size: 44px; }
+  .site .tag { display: none; }
+  h1 { font-size: 26px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="paper" aria-hidden="true"></div>
+<header class="site">
+  <a class="brand" href="#" aria-label="BIZU"><b>BIZU</b><span>BIS + YOU</span></a>
+  <div class="right"><span class="tag">Busan business garden</span><span class="navpill">생활인구 지도</span></div>
+</header>
+<div class="app">
+  <header class="top">
+    <div>
+      <h1>시간대별 생활인구 지도</h1>
+      <p class="sub">부산 행정동 <span id="nDong"></span>곳 · <b id="monthLabel"></b> · 시간별 일평균, 1시간 단위</p>
+    </div>
+  </header>
+
+  <section class="panelx controls" aria-label="조작">
+    <div class="timebar">
+      <div class="clock" aria-live="off"><b id="clock">18시</b><span>시간별 일평균</span></div>
+      <button class="play" id="play" aria-label="재생">&#9654;</button>
+      <div class="sliderbox">
+        <input type="range" id="hour" min="0" max="23" step="1" value="18" aria-label="시각 (0~23시)">
+        <div class="ticks" aria-hidden="true"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>23시</span></div>
+      </div>
+      <div class="group"><span class="lab">재생 속도</span>
+        <div class="seg" id="speedSeg" role="group" aria-label="재생 속도"></div></div>
+    </div>
+    <div class="toggles">
+      <div class="group"><span class="lab">보기</span>
+        <div class="seg" id="modeSeg" role="group" aria-label="보기 방식">
+          <button data-v="rel" aria-pressed="true">평소 대비 증감</button>
+          <button data-v="abs" aria-pressed="false">절대 인구</button>
+        </div></div>
+      <div class="group"><span class="lab">인구 유형</span>
+        <div class="seg" id="typeSeg" role="group" aria-label="인구 유형">
+          <button data-v="total" aria-pressed="true">합계</button>
+          <button data-v="resident" aria-pressed="false">주거</button>
+          <button data-v="worker" aria-pressed="false">직장</button>
+          <button data-v="visitor" aria-pressed="false">방문</button>
+        </div></div>
+    </div>
+  </section>
+
+  <main class="main">
+    <section class="panelx mapcard" aria-label="지도">
+      <div class="mapwrap" id="mapwrap">
+        <svg class="map" id="map" role="img" aria-label="부산 행정동 생활인구 지도"><g id="g"></g></svg>
+        <div class="hint">휠로 확대, 끌어서 이동, 동을 눌러 선택</div>
+        <div class="zoom">
+          <button id="zin" aria-label="확대">+</button>
+          <button id="zout" aria-label="축소">&minus;</button>
+          <button id="zreset" aria-label="처음 보기" style="font-size:12px">전체</button>
+        </div>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="legend" id="legend">
+        <div class="bar" id="legBar"></div>
+        <div class="lt" id="legTicks"></div>
+        <div class="range" id="legRange"></div>
+        <div class="cap" id="legCap"></div>
+      </div>
+    </section>
+
+    <aside class="panelx panel" aria-label="선택한 행정동">
+      <div class="selrow"><label for="dongSel">행정동</label><select id="dongSel"></select></div>
+      <h2 id="pName"></h2>
+      <dl class="stats" id="stats"></dl>
+      <div class="chartbox">
+        <p class="ct" id="chartTitle"></p>
+        <svg class="chart" id="chart" viewBox="0 0 320 190" role="img" aria-label="선택한 동의 24시간 곡선"></svg>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="note">
+    <span>자료: 행정동 시간대별 생활인구(주거·직장·방문)의 월별 일평균. 요일 구분은 없고, 값은 1시간 단위이며 시각 사이는 보간하지 않았습니다. 합계는 세 유형의 단순 합입니다.</span>
+    <span>인구가 많거나 적다는 사실만 보여 줍니다. 안전하다거나 위험하다는 뜻이 아니고, 폐업과의 관계는 이 화면에서 확인하지 않았습니다.</span>
+    <span>경계: vuski/admdongkor 2026-07-01판을 약 5m로 단순화했습니다.</span>
+  </footer>
+</div>
+
+<script>
+const GEO = __GEO__;
+const DATA = __DATA__;
+const META = __META__;
+
+(function () {
+  const TYPE_LABEL = { total: "합계", resident: "주거", worker: "직장", visitor: "방문" };
+  const SPEEDS = [0.5, 1, 2, 4];
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Math.round(n).toLocaleString("ko-KR");
+  const pct = (r, d = 0) => (r >= 0 ? "+" : "−") + Math.abs(r * 100).toFixed(d) + "%";
+
+  // ---------- 데이터 ----------
+  const dongs = DATA.map((d) => {
+    const s = { resident: d.r, worker: d.w, visitor: d.v, total: d.r.map((x, i) => x + d.w[i] + d.v[i]) };
+    const mean = {};
+    for (const t in s) mean[t] = s[t].reduce((a, b) => a + b, 0) / 24;
+    return { code: d.c, gu: d.g, name: d.d, s, mean };
+  });
+  const byCode = new Map(dongs.map((d) => [d.code, d]));
+
+  // 유형별 척도: 전체 동 x 24시간 값의 순위(분위수)와, 평소 대비 변화율의 대표 범위
+  const scale = {};
+  for (const t of Object.keys(TYPE_LABEL)) {
+    const vals = [];
+    const rels = [];
+    for (const d of dongs) for (let h = 0; h < 24; h++) { vals.push(d.s[t][h]); rels.push(Math.abs(d.s[t][h] / d.mean[t] - 1)); }
+    vals.sort((a, b) => a - b);
+    rels.sort((a, b) => a - b);
+    const q = (a, p) => a[Math.min(a.length - 1, Math.round(p * (a.length - 1)))];
+    const M = Math.max(0.05, Math.ceil(q(rels, 0.97) * 20) / 20); // 97번째 백분위를 5% 단위로 올림. 그 위는 같은 색
+    scale[t] = { vals, q: [0, 0.25, 0.5, 0.75, 1].map((p) => q(vals, p)), M };
+  }
+  function rank(t, v) {
+    const a = scale[t].vals;
+    let lo = 0, hi = a.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; }
+    const first = lo;
+    hi = a.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= v) lo = m + 1; else hi = m; }
+    return ((first + lo - 1) / 2) / (a.length - 1);
+  }
+
+  // ---------- 색 ----------
+  // 두 보기 모두 흰색 기준 발산 척도(파랑 - 흰색 - 빨강). 절대 인구는 전체 값의 중앙값이 흰색, 평소 대비 증감은 0%가 흰색
+  const DIV_L = ["#1f5fae", "#4f8fd6", "#b9d3ee", "#ffffff", "#f6c1bb", "#e5574f", "#b3262c"];
+  const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (stops, t) => {
+    t = Math.max(0, Math.min(1, t));
+    const x = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+    const a = hexRGB(stops[i]), b = hexRGB(stops[i + 1]);
+    return "rgb(" + a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",") + ")";
+  };
+  const colorAbs = (t) => mix(DIV_L, t); // 순위 t의 가운데(중앙값, 0.5)가 흰색
+  const colorRel = (r, M) => mix(DIV_L, (Math.max(-1, Math.min(1, r / M)) + 1) / 2);
+
+  // ---------- 상태 ----------
+  const st = { hour: 18, mode: "rel", type: "total", sel: null, playing: false, speed: 1 };
+  const initial = dongs.find((d) => d.name === "부전1동") || dongs[0];
+  st.sel = initial.code;
+
+  // ---------- 지도 그리기 ----------
+  const SC = 10000;
+  let lon0 = 0, lat0 = 0, minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  {
+    let sl = 0, sa = 0, n = 0;
+    for (const f of GEO.features) for (const r of f.geometry.coordinates) for (const p of r) { sl += p[0]; sa += p[1]; n++; }
+    lon0 = sl / n; lat0 = sa / n;
+  }
+  const kx = Math.cos((lat0 * Math.PI) / 180);
+  const proj = (p) => [(p[0] - lon0) * kx * SC, -(p[1] - lat0) * SC];
+  const svg = $("map"), g = $("g");
+  const NS = "http://www.w3.org/2000/svg";
+  const pathEl = new Map(); // code -> [path...]
+  for (const f of GEO.features) {
+    let dstr = "";
+    for (const ring of f.geometry.coordinates) {
+      ring.forEach((p, i) => {
+        const [x, y] = proj(p);
+        if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+        dstr += (i ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1);
+      });
+      dstr += "Z";
+    }
+    const el = document.createElementNS(NS, "path");
+    el.setAttribute("d", dstr);
+    el.setAttribute("fill-rule", "evenodd");
+    el.dataset.c = f.properties.code;
+    g.appendChild(el);
+    if (!pathEl.has(f.properties.code)) pathEl.set(f.properties.code, []);
+    pathEl.get(f.properties.code).push(el);
+  }
+  const padv = 40;
+  svg.setAttribute("viewBox", [minX - padv, minY - padv, maxX - minX + 2 * padv, maxY - minY + 2 * padv].join(" "));
+
+  // ---------- 확대·이동 ----------
+  const view = { k: 1, x: 0, y: 0 };
+  const applyView = () => g.setAttribute("transform", "translate(" + view.x + " " + view.y + ") scale(" + view.k + ")");
+  const toVB = (cx, cy) => { const m = svg.getScreenCTM().inverse(); const p = new DOMPoint(cx, cy).matrixTransform(m); return [p.x, p.y]; };
+  function zoomAt(cx, cy, factor) {
+    const k2 = Math.max(1, Math.min(14, view.k * factor));
+    const [px, py] = toVB(cx, cy);
+    const r = k2 / view.k;
+    view.x = px - (px - view.x) * r; view.y = py - (py - view.y) * r; view.k = k2;
+    if (view.k === 1) { view.x = 0; view.y = 0; }
+    applyView();
+  }
+  svg.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+  const center = () => { const r = svg.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  $("zin").onclick = () => zoomAt(...center(), 1.6);
+  $("zout").onclick = () => zoomAt(...center(), 1 / 1.6);
+  $("zreset").onclick = () => { view.k = 1; view.x = 0; view.y = 0; applyView(); };
+
+  const ptrs = new Map();
+  let moved = 0, lastPinch = 0;
+  svg.addEventListener("pointerdown", (e) => {
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    moved = 0; lastPinch = 0;
+    svg.classList.add("drag");
+    hideTip();
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    const prev = ptrs.get(e.pointerId);
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 1) {
+      moved += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
+      if (moved > 5) {
+        const a = toVB(prev[0], prev[1]), b = toVB(e.clientX, e.clientY);
+        view.x += b[0] - a[0]; view.y += b[1] - a[1]; applyView();
+      }
+    } else if (ptrs.size === 2) {
+      moved += 10;
+      const [p, q] = [...ptrs.values()];
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (lastPinch) zoomAt((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, d / lastPinch);
+      lastPinch = d;
+    }
+  });
+  const endPtr = (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (!ptrs.size) {
+      svg.classList.remove("drag");
+      if (moved <= 5 && e.type === "pointerup") {
+        const el = e.target.closest && e.target.closest("path[data-c]");
+        if (el && svg.contains(el)) select(el.dataset.c);
+      }
+    }
+    lastPinch = 0;
+  };
+  window.addEventListener("pointerup", endPtr);
+  window.addEventListener("pointercancel", endPtr);
+
+  // ---------- 툴팁 ----------
+  const tip = $("tip");
+  let hovCode = null;
+  function hideTip() { tip.style.display = "none"; if (hovCode) { (pathEl.get(hovCode) || []).forEach((p) => p.classList.remove("hov")); hovCode = null; } }
+  svg.addEventListener("pointermove", (e) => {
+    if (ptrs.size) return;
+    const el = e.target.closest("path[data-c]");
+    if (!el) { hideTip(); return; }
+    const c = el.dataset.c;
+    if (c !== hovCode) { hideTip(); hovCode = c; pathEl.get(c).forEach((p) => p.classList.add("hov")); }
+    const d = byCode.get(c), v = d.s[st.type][st.hour], rel = v / d.mean[st.type] - 1;
+    tip.innerHTML = "<b>" + d.gu + " " + d.name + "</b>" + st.hour + "시 " + TYPE_LABEL[st.type] + " " + fmt(v) + "명 · 평소 대비 " + pct(rel, 1);
+    const box = $("mapwrap").getBoundingClientRect();
+    let x = e.clientX - box.left + 14, y = e.clientY - box.top + 14;
+    tip.style.display = "block";
+    if (x + tip.offsetWidth > box.width - 6) x = e.clientX - box.left - tip.offsetWidth - 14;
+    if (y + tip.offsetHeight > box.height - 6) y = e.clientY - box.top - tip.offsetHeight - 14;
+    tip.style.left = Math.max(4, x) + "px"; tip.style.top = Math.max(4, y) + "px";
+  });
+  svg.addEventListener("pointerleave", hideTip);
+
+  // ---------- 칠하기 ----------
+  function paint() {
+    const t = st.type, h = st.hour, sc = scale[t];
+    let mn = Infinity, mx = -Infinity, mnD = null, mxD = null;
+    for (const d of dongs) {
+      const v = d.s[t][h];
+      let col;
+      if (st.mode === "abs") col = colorAbs(rank(t, v));
+      else col = colorRel(v / d.mean[t] - 1, sc.M);
+      const key = st.mode === "abs" ? v : v / d.mean[t] - 1;
+      if (key < mn) { mn = key; mnD = d; }
+      if (key > mx) { mx = key; mxD = d; }
+      for (const p of pathEl.get(d.code)) p.setAttribute("fill", col);
+    }
+    $("clock").textContent = h + "시";
+    $("hour").value = h;
+    const lab = TYPE_LABEL[t];
+    if (st.mode === "abs") {
+      $("legRange").textContent = h + "시 " + lab + " 최소 " + fmt(mn) + "명(" + mnD.name + ") · 최대 " + fmt(mx) + "명(" + mxD.name + ")";
+    } else {
+      $("legRange").textContent = h + "시 " + lab + " 최소 " + pct(mn, 1) + "(" + mnD.name + ") · 최대 " + pct(mx, 1) + "(" + mxD.name + ")";
+    }
+  }
+
+  // ---------- 범례 ----------
+  function drawLegend() {
+    const t = st.type, sc = scale[t], stops = [];
+    for (let i = 0; i <= 12; i++) stops.push(st.mode === "abs" ? colorAbs(i / 12) : colorRel((i / 6 - 1) * sc.M, sc.M));
+    $("legBar").style.background = "linear-gradient(to right," + stops.join(",") + ")";
+    const ticks = $("legTicks");
+    if (st.mode === "abs") {
+      const labels = ["최소", "하위 25%", "중앙값(흰색)", "상위 25%", "최대"];
+      ticks.innerHTML = sc.q.map((v, i) => "<span>" + fmt(v) + "명<br><small style='color:var(--muted)'>" + labels[i] + "</small></span>").join("");
+      $("legCap").textContent = "흰색은 중앙값이고, 파랑은 중앙값보다 적은 곳, 빨강은 많은 곳입니다. 색은 값의 크기가 아니라 순위로 칠합니다. 전체 동의 24시간 값 " + sc.vals.length.toLocaleString("ko-KR") + "개 중 몇 번째인지로 정해서, 몇 곳이 색을 독차지하지 않습니다. " + TYPE_LABEL[t] + " 기준.";
+    } else {
+      const M = sc.M, ms = [-M, -M / 2, 0, M / 2, M];
+      const note = ["줄어듦", "", "평소 수준", "", "늘어남"];
+      ticks.innerHTML = ms.map((v, i) => "<span>" + (v === 0 ? "0%" : pct(v)) + "<br><small style='color:var(--muted)'>" + note[i] + "</small></span>").join("");
+      $("legCap").textContent = "그 동네의 하루 평균(24시간) 대비 이 시각 값의 차이입니다. 끝 색은 " + pct(M) + "를 넘는 값도 같은 색으로 칠합니다. " + TYPE_LABEL[t] + " 기준.";
+    }
+  }
+
+  // ---------- 선택 동 패널 ----------
+  function select(code) {
+    if (!byCode.has(code)) return;
+    (pathEl.get(st.sel) || []).forEach((p) => p.classList.remove("sel"));
+    st.sel = code;
+    const els = pathEl.get(code);
+    els.forEach((p) => { p.classList.add("sel"); g.appendChild(p); }); // 선택 테두리가 이웃에 가리지 않게 맨 위로
+    $("dongSel").value = code;
+    drawPanel();
+  }
+  function niceTicks(lo, hi) { return [lo, (lo + hi) / 2, hi]; }
+  function drawPanel() {
+    const d = byCode.get(st.sel), t = st.type, s = d.s[t], h = st.hour, mean = d.mean[t];
+    const peakH = s.indexOf(Math.max(...s));
+    const ratio = s[14] / s[3];
+    $("pName").innerHTML = '<span class="gu">' + d.gu + "</span>" + d.name;
+    const rel = s[h] / mean - 1;
+    $("stats").innerHTML =
+      '<div class="stat"><dt>' + h + "시 " + TYPE_LABEL[t] + '</dt><dd>' + fmt(s[h]) + "<small> 명</small></dd></div>" +
+      '<div class="stat"><dt>하루 평균 대비</dt><dd>' + pct(rel, 1) + "</dd></div>" +
+      '<div class="stat"><dt>피크 시각</dt><dd>' + peakH + "시<small> " + fmt(s[peakH]) + "명</small></dd></div>" +
+      '<div class="stat"><dt>낮밤 비 (14시 ÷ 3시)</dt><dd>' + ratio.toFixed(2) + "<small> 배</small></dd></div>";
+    $("chartTitle").textContent = d.name + " " + TYPE_LABEL[t] + " 24시간 (점선은 하루 평균 " + fmt(mean) + "명)";
+
+    // 곡선
+    const W = 320, H = 190, L = 44, R = 12, T = 14, B = 26;
+    const mn = Math.min(...s), mx = Math.max(...s), pad = (mx - mn) * 0.18 || 1;
+    const lo = Math.max(0, mn - pad), hi = mx + pad;
+    const X = (i) => L + ((W - L - R) * i) / 23;
+    const Y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+    let out = "";
+    for (const v of niceTicks(lo, hi)) out += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text x="' + (L - 6) + '" y="' + (Y(v) + 3) + '" text-anchor="end">' + fmt(v) + "</text>";
+    for (const i of [0, 6, 12, 18, 23]) out += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + i + "시</text>";
+    const pts = s.map((v, i) => X(i) + "," + Y(v)).join(" ");
+    out += '<polygon class="area" points="' + X(0) + "," + Y(lo) + " " + pts + " " + X(23) + "," + Y(lo) + '"/>';
+    out += '<line class="avg" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(mean) + '" y2="' + Y(mean) + '"/>';
+    out += '<polyline class="line" points="' + pts + '"/>';
+    out += '<line class="now" x1="' + X(h) + '" x2="' + X(h) + '" y1="' + T + '" y2="' + (H - B) + '"/>';
+    out += '<circle class="peak" cx="' + X(peakH) + '" cy="' + Y(s[peakH]) + '" r="4"/>';
+    const anchor = peakH > 17 ? "end" : peakH < 6 ? "start" : "middle";
+    out += '<text class="pk" x="' + X(peakH) + '" y="' + (Y(s[peakH]) - 8) + '" text-anchor="' + anchor + '">피크 ' + peakH + "시</text>";
+    out += '<circle class="dot" cx="' + X(h) + '" cy="' + Y(s[h]) + '" r="4.5"/>';
+    $("chart").innerHTML = out;
+    $("chart").dataset.l = L; $("chart").dataset.r = R;
+  }
+  // 곡선 위에서 눌러 끌면 시각이 바뀐다
+  (function () {
+    const c = $("chart");
+    let down = false;
+    const setFrom = (e) => {
+      const r = c.getBoundingClientRect(), L = 44, R = 12;
+      const x = ((e.clientX - r.left) / r.width) * 320;
+      setHour(Math.round(((x - L) / (320 - L - R)) * 23));
+    };
+    c.addEventListener("pointerdown", (e) => { down = true; c.setPointerCapture(e.pointerId); setFrom(e); });
+    c.addEventListener("pointermove", (e) => { if (down) setFrom(e); });
+    c.addEventListener("pointerup", () => { down = false; });
+    c.addEventListener("pointercancel", () => { down = false; });
+  })();
+
+  // ---------- 조작 ----------
+  function setHour(h) {
+    st.hour = Math.max(0, Math.min(23, h));
+    paint(); drawPanel();
+  }
+  function refreshAll() { drawLegend(); paint(); drawPanel(); }
+
+  const bindSeg = (id, key) => {
+    const root = $(id);
+    root.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      st[key] = b.dataset.v;
+      root.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+      refreshAll();
+    });
+  };
+  bindSeg("modeSeg", "mode"); bindSeg("typeSeg", "type");
+
+  $("speedSeg").innerHTML = SPEEDS.map((v) => '<button data-v="' + v + '" aria-pressed="' + (v === st.speed) + '">' + v + "×</button>").join("");
+  $("speedSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.speed = Number(b.dataset.v);
+    $("speedSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  });
+  $("hour").addEventListener("input", (e) => setHour(Number(e.target.value)));
+
+  let timer = null;
+  function tick() { setHour((st.hour + 1) % 24); timer = setTimeout(tick, 1000 / st.speed); }
+  function togglePlay() {
+    st.playing = !st.playing;
+    $("play").innerHTML = st.playing ? "&#10074;&#10074;" : "&#9654;";
+    $("play").setAttribute("aria-label", st.playing ? "정지" : "재생");
+    clearTimeout(timer);
+    if (st.playing) timer = setTimeout(tick, 1000 / st.speed);
+  }
+  $("play").addEventListener("click", togglePlay);
+
+  // 동 선택 목록 (구별로 묶음)
+  {
+    const gus = [...new Set(dongs.map((d) => d.gu))].sort((a, b) => a.localeCompare(b, "ko"));
+    $("dongSel").innerHTML = gus.map((gu) => '<optgroup label="' + gu + '">' + dongs.filter((d) => d.gu === gu).sort((a, b) => a.name.localeCompare(b.name, "ko", { numeric: true })).map((d) => '<option value="' + d.code + '">' + d.name + "</option>").join("") + "</optgroup>").join("");
+    $("dongSel").addEventListener("change", (e) => select(e.target.value));
+  }
+
+
+  $("nDong").textContent = dongs.length;
+  $("monthLabel").textContent = META.latest.slice(0, 4) + "년 " + Number(META.latest.slice(4)) + "월";
+  applyView();
+  select(st.sel);
+  refreshAll();
+})();
+</script>
+</body>
+</html>

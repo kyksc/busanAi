@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,600&display=swap" rel="stylesheet">
+<style>
+/*__BASE_CSS__*/
+/* 이 페이지에서 더하는 스타일 */
+.yearrow { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+.windownote { margin: 0; color: var(--ink2); font-size: 13px; }
+.windownote b { color: var(--ink); }
+.banner { padding: 14px 20px; display: flex; flex-direction: column; gap: 6px; }
+.banner p { margin: 0; font-size: 13px; color: var(--ink2); }
+.banner b { color: var(--ink); }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-family: var(--mono); font-size: 10px; letter-spacing: .04em; border: 1px solid var(--line); color: var(--muted); background: color-mix(in srgb, var(--surface) 80%, transparent); }
+.badge.warn { color: #8a5a00; border-color: #e2b25a; background: #fff3d6; }
+.badge.na { color: var(--muted); }
+.swatch { display: inline-block; width: 14px; height: 10px; border: 1px solid var(--line); vertical-align: -1px; margin-right: 4px; background: repeating-linear-gradient(135deg, #d9d6cc 0 3px, #f1eee4 3px 6px); }
+.legend .lt { align-items: flex-start; }
+.stats.s3 { grid-template-columns: 1fr 1fr 1fr; }
+.stat dd.sm { font-size: 18px; }
+.pos { color: #b3262c; }
+.neg { color: #1f5fae; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+svg.bars { width: 100%; height: auto; display: block; }
+svg.bars text { fill: var(--muted); font: 400 10px var(--mono); }
+svg.bars text.v { fill: var(--ink); font-weight: 500; }
+svg.bars .zero { stroke: var(--ink2); stroke-width: 1; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { font-family: var(--mono); font-size: 10px; letter-spacing: .05em; font-weight: 400; color: var(--muted); text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.tbl td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.tbl th:first-child, .tbl td:first-child { text-align: left; }
+.tblwrap { overflow-x: auto; }
+.toplists { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.toplists h3 { margin: 0 0 6px; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; font-weight: 400; color: var(--muted); }
+.toplists ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.toplists button { width: 100%; display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: baseline; text-align: left; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.toplists button:hover { border-color: color-mix(in srgb, var(--ink) 40%, transparent); }
+.toplists .rk { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.toplists .nm small { color: var(--muted); font-size: 11px; margin-left: 4px; }
+.toplists .vv { font-weight: 600; }
+.toplists .vv small { font-weight: 400; color: var(--ink2); margin-left: 4px; }
+select#subSel { flex: none; min-width: 190px; }
+details.more { border-top: 1px solid var(--line); padding-top: 8px; }
+details.more summary { cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: .05em; color: var(--ink2); }
+@media (max-width: 700px) { .toplists { grid-template-columns: 1fr; } }
+.pers { padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 10px; }
+.pers h2 { margin: 0; font-family: var(--display); font-size: 20px; font-weight: 600; }
+.pers p { margin: 0; color: var(--ink2); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="paper" aria-hidden="true"></div>
+<header class="site">
+  <a class="brand" href="#" aria-label="BIZU"><b>BIZU</b><span>BIS + YOU</span></a>
+  <div class="right"><span class="tag">Busan business garden</span><span class="navpill" id="navTitle"></span></div>
+</header>
+<div class="app">
+  <header>
+    <h1 id="h1"></h1>
+    <p class="sub">부산 행정동 <span id="nDong"></span>곳 · 연 단위(12월 스냅샷) 점포 수 변화 · 기준 연도와 증감 수치를 함께 표시</p>
+  </header>
+
+  <section class="panelx controls" aria-label="조작">
+    <div class="yearrow">
+      <div class="group"><span class="lab">기준 연도</span>
+        <div class="seg" id="yearSeg" role="group" aria-label="기준 연도"></div></div>
+      <p class="windownote" id="windowNote"></p>
+    </div>
+    <div class="toggles">
+      <div class="group"><span class="lab">업종</span>
+        <div class="seg" id="grpSeg" role="group" aria-label="업종 그룹"></div></div>
+      <div class="group"><span class="lab">세부 업종</span><select id="subSel" aria-label="세부 업종"></select></div>
+      <span class="badge warn" id="gapBadge" style="display:none">자료 누락 가능</span>
+    </div>
+  </section>
+
+  <section class="panelx banner" aria-label="읽는 법">
+    <p id="persLine"></p>
+    <p>색은 그 동네 점포 수가 시작 시점 대비 얼마나 늘고 줄었는지(순증감 ÷ 시작 점포 수)입니다. 신규와 소멸은 번호만 바뀐 재등록을 같은 가게로 이어 붙여 센 값입니다. 점포가 30곳 미만인 동은 <span class="swatch"></span>줄무늬로 두었습니다(표본 적음). 업종은 서울시 골목상권 분석서비스처럼 외식업·서비스업·소매업으로 묶었고(외식업은 음식, 소매업은 소매, 서비스업은 수리·개인·과학·기술·교육·예술·스포츠·부동산·시설관리·임대·숙박·보건의료), 세부 업종은 2024-12 기준 점포 1,000곳 이상인 소분류입니다. 업종을 좁히면 동마다 점포가 적어져 줄무늬 동이 늘어납니다.</p>
+  </section>
+
+  <main class="main">
+    <section class="panelx mapcard" aria-label="지도">
+      <div class="mapwrap" id="mapwrap">
+        <svg class="map" id="map" role="img" aria-label="부산 행정동 점포 증감 지도">
+          <defs><pattern id="na" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#f1eee4"/><rect width="3" height="6" fill="#d9d6cc"/></pattern></defs>
+          <g id="g"></g>
+        </svg>
+        <div class="hint">휠로 확대, 끌어서 이동, 동을 눌러 선택</div>
+        <div class="zoom">
+          <button id="zin" aria-label="확대">+</button>
+          <button id="zout" aria-label="축소">&minus;</button>
+          <button id="zreset" aria-label="처음 보기" style="font-size:12px">전체</button>
+        </div>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="legend">
+        <div class="bar" id="legBar"></div>
+        <div class="lt" id="legTicks"></div>
+        <div class="range" id="legRange"></div>
+        <div class="cap" id="legCap"></div>
+      </div>
+    </section>
+
+    <aside class="panelx panel" aria-label="선택한 행정동">
+      <div class="selrow"><label for="dongSel">행정동</label><select id="dongSel"></select></div>
+      <h2 id="pName"></h2>
+      <div class="tags" id="pTags"></div>
+      <dl class="stats" id="stats"></dl>
+      <div class="chartbox">
+        <p class="ct" id="barTitle"></p>
+        <svg class="bars" id="bars" viewBox="0 0 320 190" role="img" aria-label="선택한 동의 분기별 점포 순증감"></svg>
+        <p class="ct" style="margin-top:2px;color:var(--muted);font-size:11px">막대는 분기 스냅샷의 점포 수 차이입니다. 위 순증감(신규 − 소멸)은 이어 붙이기를 거친 값이라 네 분기 합과 다를 수 있습니다.</p>
+      </div>
+    </aside>
+  </main>
+
+  <section class="panelx pers" aria-label="증감 순위">
+    <h2>점포가 늘고 줄어든 동 상위 10</h2>
+    <p id="topNote"></p>
+    <div class="group"><span class="lab">순위 기준</span>
+      <div class="seg" id="rankSeg" role="group" aria-label="순위 기준">
+        <button data-v="rate" aria-pressed="true">증감률</button><button data-v="net" aria-pressed="false">순증감(곳)</button>
+      </div></div>
+    <div class="toplists">
+      <div><h3>늘어난 동</h3><ol id="topUp"></ol></div>
+      <div><h3>줄어든 동</h3><ol id="topDown"></ol></div>
+    </div>
+  </section>
+
+  <section class="panelx pers" aria-label="지속성 검증">
+    <h2>증감이 이듬해에도 이어지는가</h2>
+    <p id="persText"></p>
+    <div class="tblwrap"><table class="tbl" id="persTbl"></table></div>
+    <p id="persNote"></p>
+  </section>
+
+  <footer class="note">
+    <span>자료: 상가(상권)정보 부산 분기 스냅샷(소상공인시장진흥공단). 연 단위는 12월 스냅샷끼리 비교합니다. 2023~2024년은 2023-03부터 2024-09까지 분기 파일의 점포 수가 앞뒤보다 4~11% 적어서 중간 스냅샷을 쓰지 않고 2022-12와 2024-12를 직접 비교했습니다(2년 증감).</span>
+    <span>점포가 늘거나 줄었다는 사실만 보여 줍니다. 상권이 뜨거나 진다는 결론이 아니고, 폐업·창업의 이유는 이 자료로 알 수 없습니다.</span>
+    <span>경계: vuski/admdongkor 2026-07-01판을 약 5m로 단순화했습니다. 단위는 행정동입니다(부산 상권 영역 파일은 내려받기에 보안문자 확인이 있어 쓰지 못했습니다).</span>
+  </footer>
+</div>
+
+<script>
+const GEO = __GEO__;
+const AREA = __DATA__;
+
+(function () {
+  const META = AREA.meta, DATA = AREA.dongs;
+  const INDS = META.industries, INDMETA = new Map(INDS.map((i) => [i.key, i]));
+  const GROUPS = ["외식업", "서비스업", "소매업"];
+  const lab = (k) => (INDMETA.get(k) || {}).label || k;
+  const WORDER = META.window_order;
+  const YEARS = Object.keys(META.year_to_window).map(Number).sort();
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Math.round(n).toLocaleString("ko-KR");
+  const sgn = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n));
+  const pct = (r, d = 1) => (r >= 0 ? "+" : "−") + Math.abs(r * 100).toFixed(d) + "%";
+  const ym = (p) => p.slice(0, 4) + "-" + p.slice(4);
+  const MIN = META.min_sample;
+
+  const dongs = DATA.map((d) => ({ code: d.code, gu: d.gu, name: d.dong, d: d.d }));
+  const byCode = new Map(dongs.map((d) => [d.code, d]));
+
+  // ---------- 상태 ----------
+  const st = { year: 2025, ind: "all", grp: "all", sel: null, rank: "rate" };
+  st.sel = (dongs.find((d) => d.name === "부전1동") || dongs[0]).code;
+  const win = () => META.year_to_window[st.year];
+  const wi = () => WORDER.indexOf(win());
+  // [시작 점포 수 N, 신규 A, 소멸 D]
+  const rec = (d) => d.d[st.ind].w[wi()];
+  const valid = (d) => rec(d)[0] >= MIN;
+  const rate = (d) => { const [n, a, x] = rec(d); return (a - x) / n; };
+
+  // ---------- 색 (평소 대비 증감과 같은 흰색 기준 파랑 - 흰색 - 빨강) ----------
+  const DIV = ["#1f5fae", "#4f8fd6", "#b9d3ee", "#ffffff", "#f6c1bb", "#e5574f", "#b3262c"];
+  const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (stops, t) => {
+    t = Math.max(0, Math.min(1, t));
+    const x = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+    const a = hexRGB(stops[i]), b = hexRGB(stops[i + 1]);
+    return "rgb(" + a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",") + ")";
+  };
+  const colorRate = (r, M) => mix(DIV, (Math.max(-1, Math.min(1, r / M)) + 1) / 2);
+  function scaleM() {
+    const a = dongs.filter(valid).map((d) => Math.abs(rate(d))).sort((x, y) => x - y);
+    if (!a.length) return 0.05;
+    const q = a[Math.min(a.length - 1, Math.round(0.95 * (a.length - 1)))];
+    return Math.max(0.05, Math.ceil(q * 20) / 20); // 95번째 백분위를 5% 단위로 올림. 그 위는 같은 색
+  }
+
+  // ---------- 지도 ----------
+  const SC = 10000;
+  let lon0 = 0, lat0 = 0, minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  { let sl = 0, sa = 0, n = 0;
+    for (const f of GEO.features) for (const r of f.geometry.coordinates) for (const p of r) { sl += p[0]; sa += p[1]; n++; }
+    lon0 = sl / n; lat0 = sa / n; }
+  const kx = Math.cos((lat0 * Math.PI) / 180);
+  const proj = (p) => [(p[0] - lon0) * kx * SC, -(p[1] - lat0) * SC];
+  const svg = $("map"), g = $("g"), NS = "http://www.w3.org/2000/svg";
+  const pathEl = new Map();
+  for (const f of GEO.features) {
+    let dstr = "";
+    for (const ring of f.geometry.coordinates) {
+      ring.forEach((p, i) => {
+        const [x, y] = proj(p);
+        if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+        dstr += (i ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1);
+      });
+      dstr += "Z";
+    }
+    const el = document.createElementNS(NS, "path");
+    el.setAttribute("d", dstr); el.setAttribute("fill-rule", "evenodd"); el.dataset.c = f.properties.code;
+    g.appendChild(el);
+    if (!pathEl.has(f.properties.code)) pathEl.set(f.properties.code, []);
+    pathEl.get(f.properties.code).push(el);
+  }
+  const padv = 40;
+  svg.setAttribute("viewBox", [minX - padv, minY - padv, maxX - minX + 2 * padv, maxY - minY + 2 * padv].join(" "));
+
+  const view = { k: 1, x: 0, y: 0 };
+  const applyView = () => g.setAttribute("transform", "translate(" + view.x + " " + view.y + ") scale(" + view.k + ")");
+  const toVB = (cx, cy) => { const m = svg.getScreenCTM().inverse(); const p = new DOMPoint(cx, cy).matrixTransform(m); return [p.x, p.y]; };
+  function zoomAt(cx, cy, factor) {
+    const k2 = Math.max(1, Math.min(14, view.k * factor));
+    const [px, py] = toVB(cx, cy), r = k2 / view.k;
+    view.x = px - (px - view.x) * r; view.y = py - (py - view.y) * r; view.k = k2;
+    if (view.k === 1) { view.x = 0; view.y = 0; }
+    applyView();
+  }
+  svg.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+  const center = () => { const r = svg.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  $("zin").onclick = () => zoomAt(...center(), 1.6);
+  $("zout").onclick = () => zoomAt(...center(), 1 / 1.6);
+  $("zreset").onclick = () => { view.k = 1; view.x = 0; view.y = 0; applyView(); };
+  const ptrs = new Map();
+  let moved = 0, lastPinch = 0;
+  svg.addEventListener("pointerdown", (e) => { ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; lastPinch = 0; svg.classList.add("drag"); hideTip(); });
+  window.addEventListener("pointermove", (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    const prev = ptrs.get(e.pointerId);
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 1) {
+      moved += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
+      if (moved > 5) { const a = toVB(prev[0], prev[1]), b = toVB(e.clientX, e.clientY); view.x += b[0] - a[0]; view.y += b[1] - a[1]; applyView(); }
+    } else if (ptrs.size === 2) {
+      moved += 10;
+      const [p, q] = [...ptrs.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (lastPinch) zoomAt((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, d / lastPinch);
+      lastPinch = d;
+    }
+  });
+  const endPtr = (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (!ptrs.size) {
+      svg.classList.remove("drag");
+      if (moved <= 5 && e.type === "pointerup") { const el = e.target.closest && e.target.closest("path[data-c]"); if (el && svg.contains(el)) select(el.dataset.c); }
+    }
+    lastPinch = 0;
+  };
+  window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
+
+  // ---------- 툴팁 ----------
+  const tip = $("tip");
+  let hovCode = null;
+  function hideTip() { tip.style.display = "none"; if (hovCode) { (pathEl.get(hovCode) || []).forEach((p) => p.classList.remove("hov")); hovCode = null; } }
+  svg.addEventListener("pointermove", (e) => {
+    if (ptrs.size) return;
+    const el = e.target.closest("path[data-c]");
+    if (!el) { hideTip(); return; }
+    const c = el.dataset.c;
+    if (c !== hovCode) { hideTip(); hovCode = c; pathEl.get(c).forEach((p) => p.classList.add("hov")); }
+    const d = byCode.get(c), [n, a, x] = rec(d);
+    tip.innerHTML = "<b>" + d.gu + " " + d.name + "</b>" + (n < MIN ? "표본 적음 (점포 " + fmt(n) + "곳)" : pct((a - x) / n) + " · 순증감 " + sgn(a - x) + "곳 · 점포 " + fmt(n) + "곳") + "<br>" + periodText();
+    const box = $("mapwrap").getBoundingClientRect();
+    let px = e.clientX - box.left + 14, py = e.clientY - box.top + 14;
+    tip.style.display = "block";
+    if (px + tip.offsetWidth > box.width - 6) px = e.clientX - box.left - tip.offsetWidth - 14;
+    if (py + tip.offsetHeight > box.height - 6) py = e.clientY - box.top - tip.offsetHeight - 14;
+    tip.style.left = Math.max(4, px) + "px"; tip.style.top = Math.max(4, py) + "px";
+  });
+  svg.addEventListener("pointerleave", hideTip);
+
+  // ---------- 기간 문구 ----------
+  function periodText() {
+    const w = META.windows[win()];
+    return ym(w.from) + " → " + ym(w.to) + (win() === "2023-24" ? " (2년)" : "");
+  }
+
+  // ---------- 칠하기와 범례 ----------
+  function paint() {
+    const M = scaleM(), vs = dongs.filter(valid);
+    for (const d of dongs) {
+      const els = pathEl.get(d.code);
+      const fill = valid(d) ? colorRate(rate(d), M) : "url(#na)";
+      for (const p of els) p.setAttribute("fill", fill);
+    }
+    const stops = [];
+    for (let i = 0; i <= 12; i++) stops.push(colorRate((i / 6 - 1) * M, M));
+    $("legBar").style.background = "linear-gradient(to right," + stops.join(",") + ")";
+    const ms = [-M, -M / 2, 0, M / 2, M], note = ["감소", "", "변화 없음", "", "증가"];
+    $("legTicks").innerHTML = ms.map((v, i) => "<span>" + (v === 0 ? "0%" : pct(v, 0)) + "<br><small style='color:var(--muted)'>" + note[i] + "</small></span>").join("");
+    let mn = Infinity, mx = -Infinity, mnD, mxD;
+    for (const d of vs) { const r = rate(d); if (r < mn) { mn = r; mnD = d; } if (r > mx) { mx = r; mxD = d; } }
+    const tot = vs.reduce((s, d) => { const [n, a, x] = rec(d); return [s[0] + n, s[1] + a, s[2] + x]; }, [0, 0, 0]);
+    $("legRange").textContent = vs.length ? (periodText() + " · 표본 충분한 동 " + vs.length + "곳/" + dongs.length + "곳 · " + lab(st.ind) + " 순증감 합계 " + sgn(tot[1] - tot[2]) + "곳(" + pct((tot[1] - tot[2]) / tot[0]) + ") · 최소 " + pct(mn) + "(" + mnD.name + ") · 최대 " + pct(mx) + "(" + mxD.name + ")") : "표본이 충분한 동이 없습니다.";
+    $("legCap").innerHTML = "기준: " + periodText() + (win() === "2023-24" ? " 두 해를 합쳐 비교한 값이라 1년 값의 약 두 배 크기입니다." : "") + " 끝 색은 " + pct(M, 0) + "를 넘는 값도 같은 색입니다.";
+    $("windowNote").innerHTML = "비교 기간 <b>" + periodText() + "</b>" + (win() === "2023-24" ? " · 2023년과 2024년 중간 분기 자료가 부족해 두 해를 한 번에 비교합니다" : "");
+    $("gapBadge").style.display = win() === "2023-24" ? "inline-block" : "none";
+    drawTop(vs);
+  }
+  function drawTop(vs) {
+    const key = (d) => (st.rank === "rate" ? rate(d) : rec(d)[1] - rec(d)[2]);
+    const sorted = vs.slice().sort((a, b) => key(b) - key(a));
+    const row = (d, i) => {
+      const [n, a, x] = rec(d), net = a - x;
+      const main = st.rank === "rate" ? pct(net / n) : sgn(net) + "곳", subv = st.rank === "rate" ? sgn(net) + "곳" : pct(net / n);
+      return '<li><button data-c="' + d.code + '"><span class="rk">' + (i + 1) + '</span><span class="nm">' + d.name + "<small>" + d.gu + '</small></span><span class="vv ' + (net > 0 ? "pos" : net < 0 ? "neg" : "") + '">' + main + "<small>" + subv + "</small></span></button></li>";
+    };
+    const up = sorted.filter((d) => key(d) > 0).slice(0, 10), down = sorted.slice().reverse().filter((d) => key(d) < 0).slice(0, 10);
+    $("topUp").innerHTML = up.length ? up.map(row).join("") : '<li class="rk">해당하는 동이 없습니다.</li>';
+    $("topDown").innerHTML = down.length ? down.map(row).join("") : '<li class="rk">해당하는 동이 없습니다.</li>';
+    $("topNote").textContent = periodText() + " · " + lab(st.ind) + " · 점포 " + MIN + "곳 이상인 동 " + vs.length + "곳 중. 순위는 증감 수치일 뿐 상권의 좋고 나쁨을 뜻하지 않습니다.";
+  }
+
+  // ---------- 선택 동 패널 ----------
+  function select(code) {
+    if (!byCode.has(code)) return;
+    (pathEl.get(st.sel) || []).forEach((p) => p.classList.remove("sel"));
+    st.sel = code;
+    pathEl.get(code).forEach((p) => { p.classList.add("sel"); g.appendChild(p); });
+    $("dongSel").value = code;
+    drawPanel();
+  }
+  function drawPanel() {
+    const d = byCode.get(st.sel), [n, a, x] = rec(d), net = a - x, small = n < MIN, w = META.windows[win()];
+    $("pName").innerHTML = '<span class="gu">' + d.gu + "</span>" + d.name;
+    const tags = ['<span class="badge">' + lab(st.ind) + " · " + periodText() + "</span>"];
+    if (small) tags.push('<span class="badge na">표본 적음 (점포 ' + fmt(n) + "곳 &lt; " + MIN + ")</span>");
+    if (win() === "2023-24") tags.push('<span class="badge warn">자료 누락 가능</span>');
+    $("pTags").innerHTML = tags.join("");
+    const cls = net > 0 ? "pos" : net < 0 ? "neg" : "";
+    $("stats").innerHTML =
+      '<div class="stat"><dt>순증감 (신규 − 소멸)</dt><dd class="' + cls + '">' + sgn(net) + "<small> 곳</small></dd></div>" +
+      '<div class="stat"><dt>증감률</dt><dd class="' + cls + '">' + (n ? pct(net / n) : "–") + "</dd></div>" +
+      '<div class="stat"><dt>신규</dt><dd>' + fmt(a) + "<small> 곳 " + (n ? "(" + (a / n * 100).toFixed(1) + "%)" : "") + "</small></dd></div>" +
+      '<div class="stat"><dt>소멸</dt><dd>' + fmt(x) + "<small> 곳 " + (n ? "(" + (x / n * 100).toFixed(1) + "%)" : "") + "</small></dd></div>" +
+      '<div class="stat" style="grid-column:1/-1"><dt>시작 점포 수 (' + ym(w.from) + ", " + lab(st.ind) + ')</dt><dd>' + fmt(n) + "<small> 곳, 표본 " + (small ? "적음" : "충분") + "</small></dd></div>";
+    drawBars();
+  }
+  const FLAG = META.snapshot_flags;
+  function drawBars() {
+    const d = byCode.get(st.sel), qs = META.quarters_by_year[st.year];
+    const vals = qs.map((q) => d.d[st.ind].q[META.quarters.indexOf(q)]);
+    const flagged = qs.map((q) => FLAG[q].flag || FLAG[META.quarter_prev[q]].flag);
+    $("barTitle").textContent = d.name + " " + lab(st.ind) + " " + st.year + "년 분기별 점포 수 변화 (전 분기 대비)";
+    const W = 320, H = 190, L = 12, R = 12, T = 24, B = 30, mid = T + (H - T - B) / 2;
+    const mx = Math.max(3, ...vals.map(Math.abs)), half = (H - T - B) / 2 - 6, bw = 40, step = (W - L - R) / 4;
+    let out = '<line class="zero" x1="' + L + '" x2="' + (W - R) + '" y1="' + mid + '" y2="' + mid + '"/>';
+    qs.forEach((q, i) => {
+      const v = vals[i], h = (Math.abs(v) / mx) * half, cx = L + step * (i + 0.5), y = v >= 0 ? mid - h : mid;
+      const col = v > 0 ? "#e5574f" : v < 0 ? "#4f8fd6" : "#999";
+      out += '<rect x="' + (cx - bw / 2) + '" y="' + y + '" width="' + bw + '" height="' + Math.max(h, v === 0 ? 0 : 1) + '" rx="4" fill="' + col + '"' + (flagged[i] ? ' fill-opacity=".45" stroke="' + col + '" stroke-dasharray="3 2"' : "") + "/>";
+      out += '<text class="v" x="' + cx + '" y="' + (v >= 0 ? y - 5 : y + h + 12) + '" text-anchor="middle">' + sgn(v) + "</text>";
+      const qn = Number(q.slice(4)) <= 3 ? 1 : Number(q.slice(4)) <= 6 ? 2 : Number(q.slice(4)) <= 10 ? 3 : 4;
+      out += '<text x="' + cx + '" y="' + (H - 12) + '" text-anchor="middle">' + qn + "분기" + (flagged[i] ? " ⚠" : "") + "</text>";
+    });
+    $("bars").innerHTML = out;
+    const any = flagged.some(Boolean);
+    $("barTitle").innerHTML = $("barTitle").textContent + (any ? ' <span class="badge warn">⚠ 점선 막대는 자료 누락 가능</span>' : "");
+  }
+
+  // ---------- 조작 ----------
+  $("yearSeg").innerHTML = YEARS.map((y) => '<button data-v="' + y + '" aria-pressed="' + (y === st.year) + '">' + y + "</button>").join("");
+  const GRP_BTNS = [["all", "전체 업종"]].concat(GROUPS.map((g) => [g, g]));
+  $("grpSeg").innerHTML = GRP_BTNS.map(([k, t]) => '<button data-v="' + k + '" aria-pressed="' + (k === st.grp) + '">' + t + "</button>").join("");
+  const isGroupKey = (k) => k === "all" || GROUPS.includes(k);
+  function fillSub() {
+    const subs = INDS.filter((i) => !isGroupKey(i.key) && (st.grp === "all" || i.group === st.grp));
+    const opt = (i) => '<option value="' + i.key + '">' + i.label + " (" + fmt(i.stores) + "곳)</option>";
+    let h = '<option value="">' + (st.grp === "all" ? "전체 업종" : st.grp + " 전체") + "</option>";
+    if (st.grp === "all") h += GROUPS.map((g) => '<optgroup label="' + g + '">' + subs.filter((i) => i.group === g).map(opt).join("") + "</optgroup>").join("");
+    else h += subs.map(opt).join("");
+    $("subSel").innerHTML = h;
+    $("subSel").value = isGroupKey(st.ind) ? "" : st.ind;
+  }
+  fillSub();
+  $("grpSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.grp = b.dataset.v; st.ind = st.grp; fillSub();
+    $("grpSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    paint(); drawPanel();
+  });
+  $("subSel").addEventListener("change", (e) => { st.ind = e.target.value || st.grp; paint(); drawPanel(); });
+  $("rankSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.rank = b.dataset.v;
+    $("rankSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    paint();
+  });
+  const pickTop = (e) => { const b = e.target.closest("button[data-c]"); if (b) select(b.dataset.c); };
+  $("topUp").addEventListener("click", pickTop);
+  $("topDown").addEventListener("click", pickTop);
+  const bind = (id, key, num) => $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st[key] = num ? Number(b.dataset.v) : b.dataset.v;
+    $(id).querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    paint(); drawPanel();
+  });
+  bind("yearSeg", "year", true);
+  {
+    const gus = [...new Set(dongs.map((d) => d.gu))].sort((a, b) => a.localeCompare(b, "ko"));
+    $("dongSel").innerHTML = gus.map((gu) => '<optgroup label="' + gu + '">' + dongs.filter((d) => d.gu === gu).sort((a, b) => a.name.localeCompare(b.name, "ko", { numeric: true })).map((d) => '<option value="' + d.code + '">' + d.name + "</option>").join("") + "</optgroup>").join("");
+    $("dongSel").addEventListener("change", (e) => select(e.target.value));
+  }
+
+  // ---------- 지속성 검증 ----------
+  const P = META.persistence, rows = P.all;
+  $("h1").textContent = META.title; $("navTitle").textContent = META.title;
+  $("nDong").textContent = dongs.length;
+  const rhoTxt = rows.map((r) => (r.rho >= 0 ? "+" : "−") + Math.abs(r.rho).toFixed(2)).join(", ");
+  $("persLine").innerHTML = "<b>지속성 검증:</b> 전해 증감률 순위와 이듬해 순위의 상관(Spearman)이 " + rhoTxt + "이고 평균 " + (META.persistence_mean_rho >= 0 ? "+" : "−") + Math.abs(META.persistence_mean_rho).toFixed(2) + "로 기준 0.3에 못 미칩니다. 그래서 '뜨는/지는 상권'이라고 부르지 않고 등급도 붙이지 않았습니다.";
+  $("persText").textContent = "행정동 점포 증감률의 순위가 다음 기간에도 이어지는지 확인했습니다. 점포가 30곳 이상인 동만 비교합니다. 상관이 0이면 이어지지 않고, 1이면 완전히 이어집니다.";
+  const ptitle = { "2021": "2021", "2022": "2022", "2023-24": "2023~24(2년)", "2025": "2025" };
+  const f2 = (v) => (v == null ? "\u2013" : (v >= 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1) + "%");
+  const HEAD = "<tr><th>업종</th><th>전 기간 \u2192 다음 기간</th><th>동 수</th><th>순위 상관</th><th>상위 1/3 다음 성장률</th><th>하위 1/3 다음 성장률</th></tr>";
+  const prow = (ind) => P[ind].filter((r) => r.rho != null).map((r) => "<tr><td>" + lab(ind) + "</td><td>" + ptitle[r.from] + " \u2192 " + ptitle[r.to] + "</td><td>" + r.n + "</td><td>" +
+    (r.rho >= 0 ? "+" : "\u2212") + Math.abs(r.rho).toFixed(2) + "</td><td>" + f2(r.top_third_next) + "</td><td>" + f2(r.bottom_third_next) + "</td></tr>").join("");
+  const mainKeys = ["all"].concat(GROUPS), subKeys = INDS.map((i) => i.key).filter((k) => !mainKeys.includes(k));
+  const okSubs = subKeys.filter((k) => P[k].some((r) => r.rho != null));
+  $("persTbl").innerHTML = HEAD + mainKeys.map(prow).join("");
+  $("persTbl").parentElement.insertAdjacentHTML("afterend", '<details class="more"><summary>세부 업종 ' + okSubs.length + "개 (점포 30곳 이상인 동이 20곳 이상인 업종만, 나머지 " + (subKeys.length - okSubs.length) + "개는 표본 부족으로 검증하지 못함)</summary><div class='tblwrap'><table class='tbl'>" + HEAD + okSubs.map(prow).join("") + "</table></div></details>");
+  $("persNote").textContent = "상위·하위 1/3은 전 기간 증감률 순위 기준이고, 다음 성장률은 그 동들의 다음 기간 순증감 합계를 시작 점포 수 합계로 나눈 값입니다. 2023~24 값은 2년 증감이라 다른 기간과 크기를 직접 비교하지 않습니다.";
+
+  applyView();
+  select(st.sel);
+  paint();
+  drawPanel();
+})();
+</script>
+</body>
+</html>
