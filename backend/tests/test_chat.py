@@ -1,3 +1,4 @@
+import pytest
 import llm
 from llm import AnalyzedInput
 
@@ -234,7 +235,8 @@ def test_alias_area_higher_than_dong_explains_why(api, gemini, monkeypatch):
     _set_dong_score(monkeypatch, "우1동", 28.5)
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
     reply = chat(api, "해리단길 카페").json()["reply"]
-    assert "우1동(28.5점) 전체보다 높아요. 구역 안 점수를 올린 요인: 반경 300m 안 가게 중 카페 비율 9.6% (상위 9%)." in reply
+    # 샘플 올린 요인 중 '카페 비율 상위 9%'(경쟁이 센데 올림)는 상식과 반대라 빼고, 역 가까움만 남는다
+    assert "우1동(28.5점) 전체보다 높아요. 구역 안 점수를 올린 요인: 가장 가까운 역까지 120m (가까운 쪽 상위 10%)." in reply
 
 
 def test_area_reason_skips_district_wide_factors():
@@ -244,6 +246,30 @@ def test_area_reason_skips_district_wide_factors():
                {"feature": "20대비율", "label": "동 20대 비율 30%", "value": -0.05},
                {"feature": "반경300m_동종업종수", "label": "반경 300m 안 카페 81곳 (상위 5%)", "value": -0.04}]
     assert main.local_reasons(factors) == ["반경 300m 안 카페 81곳 (상위 5%)"]
+
+
+@pytest.mark.parametrize("feature, label, shap, against", [
+    ("역이용객수", "가까운 역 이용객 연 1,352만 명 (상위 13%)", -0.03, True),   # 하리단길: 이용객 많은데 낮춤 → 뺀다
+    ("반경300m_동종업종수", "반경 300m 안 카페 55곳 (상위 12%)", 0.02, True),  # 해리단길: 경쟁 많은데 올림 → 뺀다
+    ("반경300m_동종업종수", "반경 300m 안 카페 81곳 (상위 5%)", -0.04, False),  # 부리단길: 경쟁 많아 낮춤 → 쓴다
+    ("최근접역거리", "가장 가까운 역까지 900m (먼 쪽 상위 20%)", 0.02, True),   # 역에서 먼데 올림 → 뺀다
+    ("대로변여부", "대로변이 아님", -0.01, False),
+    ("반경300m_전체점포수", "반경 300m 안 가게 640곳 (상위 20%)", -0.02, False),  # 방향 애매 → 그대로
+    ("건물_연면적_log", "건물 연면적 1,498㎡ (상위 33%)", -0.02, False),
+])
+def test_reads_against_common_sense(feature, label, shap, against):
+    import main
+    assert main.reads_against_common_sense({"feature": feature, "label": label, "value": shap}) is against
+
+
+def test_no_reason_left_means_no_sentence(api, gemini, monkeypatch):
+    import predictor
+    _set_dong_score(monkeypatch, "우1동", 28.5)
+    row = dict(predictor.alias_scores[("해리단길", "카페", False)])
+    row["positive"] = row["positive"][:1]  # 상식과 반대인 요인만 남김
+    monkeypatch.setitem(predictor.alias_scores, ("해리단길", "카페", False), row)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    assert "전체보다" not in chat(api, "해리단길 카페").json()["reply"]
 
 
 def test_alias_area_similar_to_dong_or_dong_without_score_has_no_reason(api, gemini, monkeypatch):
