@@ -1,6 +1,8 @@
 import os
 import re
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Literal
 
 from pydantic import BaseModel
@@ -33,6 +35,15 @@ MAX_HISTORY_TURNS = 3  # PRD F3: 대화 이력은 최근 3턴만
 # PRD 10장 /chat 5초 목표 때문에 최소로 둔다. 분류·요약이라 품질 차이는 측정상 거의 없음
 THINKING_LEVEL = "MINIMAL"
 
+# 시간 예산 (프론트 TIMEOUT_MS 30초 안에 /chat 이 끝나야 한다: 분석 8초 + 답변 18초 + 여유)
+# 2026-11-15 측정: Flash 답변이 45~54초 걸린 적이 있다(503 후 재시도 포함) → 기한을 넘기면 재시도하지 않고 다음 단계로
+ANALYZE_DEADLINE_S = 8.0   # 의도 분류(Flash-Lite) 전체. 넘기면 None → /chat 503
+ANSWER_DEADLINE_S = 18.0   # 답변 생성 전체 (Flash → Flash-Lite). 넘기면 None → 템플릿 답변
+LITE_RESERVE_S = 5.0       # 답변 기한 중 Flash-Lite 폴백용으로 남겨 두는 시간
+MIN_ATTEMPT_S = 1.5        # 남은 시간이 이보다 짧으면 새 호출을 시작하지 않는다
+MIN_REQUEST_TIMEOUT_MS = 10_000  # Gemini API 가 받는 최소 요청 기한 ('Minimum allowed deadline is 10s', 2026-11-15 확인)
+_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")  # 호출을 기한까지만 기다리기 위한 스레드
+
 def is_ready():
     return client is not None and bool(lite_model_name)
 
@@ -49,23 +60,36 @@ class AnalyzedInput(BaseModel):
     franchise: bool = False       # 프랜차이즈(가맹점)로 열 계획이라고 말했는지
     mentions_brand: bool = False  # 특정 브랜드 상호를 말했는지
 
-def _generate(model: str, prompt: str, schema: type[BaseModel] | None = None):
-    """Gemini 호출 + 재시도. 모두 실패하면 None."""
+def _generate(model: str, prompt: str, schema: type[BaseModel] | None = None, deadline: float | None = None, stage: str = ""):
+    """Gemini 호출 + 재시도. 모두 실패하거나 deadline(time.monotonic 기준)을 넘기면 None.
+    호출마다 남은 시간을 요청 타임아웃으로 주고, 결과도 그 시간까지만 기다린다. 기한을 넘길 재시도는 하지 않는다."""
     json_options = {"response_mime_type": "application/json", "response_schema": schema} if schema else {}
-    config = types.GenerateContentConfig(
-        temperature=0,
-        thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),  # 도구 호출 안 씀
-        **json_options,
-    )
+    started = time.monotonic()
     for attempt in range(1 + MAX_RETRIES):
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining < MIN_ATTEMPT_S:
+            print(f"⏱️ [{stage}] {model} 기한 도달 — {time.monotonic() - started:.1f}초 동안 시도 {attempt}회, 재시도 안 함")
+            return None
+        config = types.GenerateContentConfig(
+            temperature=0,
+            thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),  # 도구 호출 안 씀
+            # 요청 타임아웃은 API 최소 10초 이상이어야 해서 max 로 맞추고, 실제 기한은 아래 future.result 가 지킨다
+            **({"http_options": types.HttpOptions(timeout=max(MIN_REQUEST_TIMEOUT_MS, int(remaining * 1000)))}
+               if remaining is not None else {}),
+            **json_options,
+        )
         try:
-            response = client.models.generate_content(model=model, contents=prompt, config=config)
+            future = _pool.submit(client.models.generate_content, model=model, contents=prompt, config=config)
+            response = future.result(timeout=remaining)  # SDK 타임아웃이 늦게 걸려도 기한까지만 기다린다
             if schema is None:
                 return response.text.strip()
             if isinstance(response.parsed, schema):
                 return response.parsed
             return schema.model_validate_json(response.text)
+        except FutureTimeout:
+            print(f"⏱️ [{stage}] {model} 시간 초과 — {time.monotonic() - started:.1f}초 (시도 {attempt + 1}/{1 + MAX_RETRIES})")
+            return None
         except errors.APIError as e:
             print(f"Gemini 호출 에러 ({model}, 시도 {attempt + 1}/{1 + MAX_RETRIES}): {e.code} {e.status}")
             if e.code == 429:  # 사용량 한도 초과 (무료 등급: 모델별 분당 15회). 바로 재시도하면 한도만 더 쓴다
@@ -114,7 +138,11 @@ def analyze_user_input(user_message: str, history: list[ChatMessage] | None = No
     [현재 사용자 메시지]
     {user_message}
     """
-    return _generate(lite_model_name, prompt, AnalyzedInput)
+    started = time.monotonic()
+    result = _generate(lite_model_name, prompt, AnalyzedInput, deadline=started + ANALYZE_DEADLINE_S, stage="의도 분석")
+    if result is None:
+        print(f"⚠️ [의도 분석] 실패 — {time.monotonic() - started:.1f}초 (기한 {ANALYZE_DEADLINE_S:.0f}초) → 503")
+    return result
 
 # ==========================================
 # 3. 답변 생성 (F3, Flash) — 도구 결과 JSON 만 근거로
@@ -197,12 +225,17 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
     [분석 결과]
     {json.dumps(tool_result, ensure_ascii=False)}
     """
-    reply = _generate(main_model_name, prompt)
-    if not reply and lite_model_name and lite_model_name != main_model_name:
-        # Flash 는 가끔 503 UNAVAILABLE(과부하)이 연달아 온다 (2026-10-31 시험 중 확인). 템플릿보다 Flash-Lite 답변이 낫다
-        print(f"⚠️ 답변 모델({main_model_name}) 실패 → {lite_model_name} 로 답변")
-        reply = _generate(lite_model_name, prompt)
+    started = time.monotonic()
+    deadline = started + ANSWER_DEADLINE_S
+    has_lite = bool(lite_model_name) and lite_model_name != main_model_name
+    # Flash 는 Flash-Lite 몫(LITE_RESERVE_S)을 남기고 그 전까지만
+    reply = _generate(main_model_name, prompt, deadline=deadline - (LITE_RESERVE_S if has_lite else 0), stage="답변 Flash")
+    if not reply and has_lite:
+        # Flash 는 가끔 503 UNAVAILABLE(과부하)이 연달아 오거나 수십 초 걸린다. 템플릿보다 Flash-Lite 답변이 낫다
+        print(f"⚠️ [답변] {main_model_name} 실패 — {time.monotonic() - started:.1f}초 → {lite_model_name} 로 답변")
+        reply = _generate(lite_model_name, prompt, deadline=deadline, stage="답변 Flash-Lite")
     if not reply:
+        print(f"⚠️ [답변] 모델 답변 없음 — {time.monotonic() - started:.1f}초 (기한 {ANSWER_DEADLINE_S:.0f}초) → 템플릿 답변")
         return None
     if not numbers_grounded(reply, tool_result):
         print("⚠️ 답변에 근거 없는 숫자가 있어 템플릿 답변으로 대체:", reply)

@@ -12,6 +12,13 @@ SAMPLE_SCORES = Path(__file__).resolve().parent / "fixtures" / "area_scores_samp
 SAMPLE_ALIAS_SCORES = Path(__file__).resolve().parent / "fixtures" / "alias_scores_sample.json"  # 해리단길 카페만
 
 
+class Slow:
+    """느린 Gemini 응답 흉내: delay 초 뒤에 value 를 돌려준다 (시간 예산 테스트용)."""
+
+    def __init__(self, delay, value):
+        self.delay, self.value = delay, value
+
+
 class FakeResponse:
     def __init__(self, value):
         self.parsed = value if not isinstance(value, str) else None
@@ -28,6 +35,10 @@ class FakeModels:
     def generate_content(self, model, contents, config):
         self.calls.append({"model": model, "contents": contents})
         value = self.responses.pop(0)
+        if isinstance(value, Slow):
+            import time
+            time.sleep(value.delay)
+            value = value.value
         if isinstance(value, Exception):
             raise value
         return FakeResponse(value)
