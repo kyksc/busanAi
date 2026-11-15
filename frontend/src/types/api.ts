@@ -16,6 +16,9 @@ export interface PredictResponse {
   diffFromAvg: number // 업종 평균 대비 점수 차
   positives: ShapFactor[] // 최대 3개
   negatives: ShapFactor[] // 최대 3개
+  /** 별칭('해리단길', '남포')으로 물었을 때만: 지도를 맞출 범위. 고리 목록, 각 고리는 [위도, 경도] 목록.
+   *  골목 구역이면 구역 다각형, 동 점수로 답한 별칭이면 연결된 행정동 경계. 일반 동 검색은 없다 */
+  outline?: [number, number][][]
 }
 
 export type Role = 'user' | 'assistant'

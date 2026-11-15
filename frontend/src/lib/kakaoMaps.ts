@@ -9,14 +9,16 @@ export interface KakaoLatLng {
 
 export interface KakaoMap {
   setCenter(latlng: KakaoLatLng): void
-  setBounds(bounds: KakaoLatLngBounds): void
+  setBounds(bounds: KakaoLatLngBounds, paddingTop?: number, paddingRight?: number, paddingBottom?: number, paddingLeft?: number): void
   getLevel(): number
   setLevel(level: number, opts?: { animate?: boolean }): void
   relayout(): void
   addControl(control: unknown, position: unknown): void
 }
 
-export type KakaoLatLngBounds = object
+export interface KakaoLatLngBounds {
+  extend(latlng: KakaoLatLng): void
+}
 
 export interface KakaoOverlay {
   setMap(map: KakaoMap | null): void
@@ -69,6 +71,18 @@ export interface Kakao {
       fillOpacity?: number
       map?: KakaoMap
     }) => KakaoOverlay & { getBounds(): KakaoLatLngBounds }
+    LatLngBounds: new () => KakaoLatLngBounds
+    Polygon: new (opts: {
+      path: KakaoLatLng[] | KakaoLatLng[][]
+      strokeWeight?: number
+      strokeColor?: string
+      strokeOpacity?: number
+      strokeStyle?: string
+      fillColor?: string
+      fillOpacity?: number
+      zIndex?: number
+      map?: KakaoMap
+    }) => KakaoOverlay
     ZoomControl: new () => unknown
     ControlPosition: { RIGHT: unknown }
     event: {

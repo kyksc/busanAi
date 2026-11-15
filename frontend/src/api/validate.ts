@@ -42,6 +42,22 @@ function factors(o: Record<string, unknown>, key: string, path: string): ShapFac
   })
 }
 
+/** 선택 필드 outline: [[[위도, 경도], ...], ...]. 없거나 null 이면 undefined */
+function outline(v: Record<string, unknown>, path: string): [number, number][][] | undefined {
+  const o = v.outline
+  if (o == null) return undefined
+  const at = `${path}.outline`
+  if (!Array.isArray(o)) throw new ResponseFormatError(at, '배열', o)
+  return o.map((ring, i) => {
+    if (!Array.isArray(ring)) throw new ResponseFormatError(`${at}[${i}]`, '배열', ring)
+    return ring.map((pt, j) => {
+      if (!Array.isArray(pt) || pt.length !== 2 || !pt.every((n) => typeof n === 'number' && Number.isFinite(n)))
+        throw new ResponseFormatError(`${at}[${i}][${j}]`, '[위도, 경도]', pt)
+      return [pt[0], pt[1]] as [number, number]
+    })
+  })
+}
+
 /** 예측 결과 하나. 통과하면 약속한 필드만 골라 새 객체로 돌려준다 */
 export function parsePrediction(v: unknown, path = 'prediction'): PredictResponse {
   if (!isObject(v)) throw new ResponseFormatError(path, '객체', v)
@@ -52,6 +68,7 @@ export function parsePrediction(v: unknown, path = 'prediction'): PredictRespons
     diffFromAvg: num(v, 'diffFromAvg', path),
     positives: factors(v, 'positives', path),
     negatives: factors(v, 'negatives', path),
+    ...(outline(v, path) ? { outline: outline(v, path) } : {}),
   }
 }
 

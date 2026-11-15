@@ -12,6 +12,8 @@ AREA_SCORES_PATH = MODEL_DIR / "area_scores.json"
 # 골목형 별칭 구역(해리단길 등) 점수표 — scripts/build_alias_scores.py. 구역 모양·자리 수는 alias_areas.geojson
 ALIAS_SCORES_PATH = MODEL_DIR / "alias_scores.json"
 ALIAS_AREAS_PATH = Path(__file__).resolve().parent / "data" / "alias_areas.geojson"
+# 행정동 경계 (vuski/admdongkor 2026-07, 부산 206동, 약 5m 단순화 — data/raw/busan_dong_boundary/busan_dong.geojson 복사본)
+DONG_BOUNDARY_PATH = Path(__file__).resolve().parent / "data" / "busan_dong_boundary.geojson"
 
 area_scores = {}       # (행정동, 업종, 프랜차이즈) → row
 category_average = {}  # (업종, 프랜차이즈) → 점수 평균 (diffFromAvg 계산용)
@@ -41,11 +43,12 @@ alias_scores = {}       # (구역, 업종, 프랜차이즈) → row
 alias_area_of = {}      # 별칭 → 구역 ('전리단길' → '전포카페거리')
 alias_site_counts = {}  # (구역, 업종) → 구역 안 자리 수 (점수가 없을 때 '표본이 적어' 안내용)
 alias_min_sites = 10
+alias_outlines = {}  # 구역 → 지도용 외곽선 [[ [위도, 경도], ... ], ...]
 
 def load_alias_scores(path: Path | None = None, areas_path: Path | None = None):
-    global alias_scores, alias_area_of, alias_site_counts, alias_min_sites
+    global alias_scores, alias_area_of, alias_site_counts, alias_min_sites, alias_outlines
     path, areas_path = path or ALIAS_SCORES_PATH, areas_path or ALIAS_AREAS_PATH
-    alias_scores, alias_area_of, alias_site_counts = {}, {}, {}
+    alias_scores, alias_area_of, alias_site_counts, alias_outlines = {}, {}, {}, {}
     if not path.exists() or not areas_path.exists():
         print(f"⚠️ 별칭 구역 점수표 없음 ({path.name}) — 별칭은 동 점수로 답합니다")
         return
@@ -62,7 +65,32 @@ def load_alias_scores(path: Path | None = None, areas_path: Path | None = None):
             alias_area_of[name] = p["name"]
         for category, n in p["sites_by_category"].items():
             alias_site_counts[(p["name"], category)] = n
+        alias_outlines[p["name"]] = outer_rings(f["geometry"])
     print(f"✅ 별칭 구역 점수표 로드 완료! (구역 {len(set(alias_area_of.values()))}곳, {len(alias_scores)}행)")
+
+# ==========================================
+# 지도 외곽선 — 별칭으로 물었을 때 결과 화면 지도를 그 범위에 맞추고 옅게 그린다 (일반 동 검색에는 붙이지 않는다)
+# ==========================================
+def outer_rings(geometry: dict):
+    """GeoJSON Polygon/MultiPolygon → 바깥 고리 목록 [[ [위도, 경도], ... ], ...] (구멍은 지도 범위와 무관해 뺀다)."""
+    polygons = [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
+    return [[[round(lat, 5), round(lng, 5)] for lng, lat in poly[0]] for poly in polygons]
+
+_dong_outlines = None
+
+def dong_outline(dongs: list[str]):
+    """행정동들의 경계를 합친 외곽선 (서면 → 부전1·2동). 경계 파일이 없으면 None."""
+    global _dong_outlines
+    if _dong_outlines is None:
+        _dong_outlines = {}
+        if DONG_BOUNDARY_PATH.exists():
+            for f in json.loads(DONG_BOUNDARY_PATH.read_text(encoding="utf-8"))["features"]:
+                _dong_outlines.setdefault(f["properties"]["dong"], []).extend(outer_rings(f["geometry"]))
+    rings = [ring for d in dongs for ring in _dong_outlines.get(d, [])]
+    return rings or None
+
+def area_outline(area: str):
+    return alias_outlines.get(area)
 
 def alias_area(alias_key: str | None):
     """별칭 → 구역 이름. 구역 점수 대상이 아닌 별칭('서면', '광리단길')은 None."""

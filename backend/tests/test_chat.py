@@ -293,6 +293,29 @@ def test_alias_area_and_its_dong_can_be_compared(api, gemini):
     assert [p["dong"] for p in body["comparison"]] == ["해리단길", "전포1동"]
 
 
+def test_alias_prediction_carries_map_outline(api, gemini):
+    # 별칭으로 물으면 지도를 그 범위에 맞추도록 외곽선을 준다 ([위도, 경도] 고리 목록)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    outline = chat(api, "해리단길 카페").json()["prediction"]["outline"]
+    lat, lng = outline[0][0]
+    assert 35.16 < lat < 35.17 and 129.15 < lng < 129.17  # 해운대역 위쪽
+
+    # 동 점수로 답한 별칭은 그 동 경계 ('흰여울마을' → 영선2동). 샘플에 영선2동 카페가 없어 전포1동 별칭으로 확인
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), *GEMINI_DOWN]
+    assert "outline" not in chat(api, "전포1동 카페").json()["prediction"]  # 일반 동 검색은 지금처럼 없음
+
+
+def test_predict_endpoint_outline_only_for_alias(api):
+    assert "outline" in api.post("/predict", json={"dong": "해리단길", "category": "카페"}).json()
+    assert "outline" not in api.post("/predict", json={"dong": "전포1동", "category": "카페"}).json()
+
+
+def test_dong_outline_for_alias_answered_by_dong():
+    import predictor
+    rings = predictor.dong_outline(["부전1동", "부전2동"])
+    assert rings and all(len(r) > 3 for r in rings)
+
+
 def test_predict_endpoint_uses_alias_area(api):
     res = api.post("/predict", json={"dong": "해리단길", "category": "카페", "franchise": True})
     assert res.status_code == 200 and res.json()["dong"] == "해리단길" and res.json()["score"] == 47.1

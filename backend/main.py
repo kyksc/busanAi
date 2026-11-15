@@ -58,6 +58,8 @@ class PredictResponse(BaseModel):
     diffFromAvg: float   # 같은 업종 동 평균 점수 대비 차
     positives: list[ShapFactor]
     negatives: list[ShapFactor]
+    # 별칭으로 물었을 때만: 지도를 맞출 범위 [[ [위도, 경도], ... ], ...] (골목 구역 또는 연결된 행정동 경계). 일반 동 검색은 없음
+    outline: list[list[list[float]]] | None = None
 
 class PredictRequest(BaseModel):
     dong: str
@@ -203,7 +205,7 @@ def health():
     }
 
 # /predict · /chat 은 로그인한 사용자만 (Authorization: Bearer <Supabase access_token>). 없거나 틀리면 401
-@app.post("/predict", response_model=PredictResponse, dependencies=[Depends(auth.require_user)])
+@app.post("/predict", response_model=PredictResponse, response_model_exclude_none=True, dependencies=[Depends(auth.require_user)])
 def predict(request: PredictRequest):
     category = normalize_category(request.category)
     if category not in SUPPORTED_CATEGORIES:
@@ -211,13 +213,15 @@ def predict(request: PredictRequest):
     result = resolve_dong(request.dong)
     area = predictor.alias_area(result.alias_key) if result else None
     if area and (prediction := predictor.predict_alias(area, category, request.franchise)):
-        return prediction  # '해리단길' → 해리단길 구역 점수 (구역 안 자리가 적으면 아래 동 기준으로)
+        return {**prediction, "outline": predictor.area_outline(area)}  # '해리단길' → 해리단길 구역 점수 (자리가 적으면 아래 동 기준)
     if result is None or result.status != "ok":
         detail = dong_question(result) if result else "동 이름을 입력해주세요."
         raise HTTPException(status_code=422, detail=detail)
     prediction = predict_survival(result.dong, category, request.franchise)
     if prediction is None:
         raise HTTPException(status_code=404, detail=no_data_reply(result.dong, category))
+    if result.alias:  # '남포' 처럼 별칭으로 물었으면 그 동 경계에 지도를 맞춘다
+        prediction = {**prediction, "outline": predictor.dong_outline([result.dong])}
     return prediction
 
 # Gemini 호출이 동기 함수라서 async 가 아닌 def 로 둔다 (FastAPI 가 스레드풀에서 실행 → 이벤트 루프 블로킹 방지)
@@ -275,9 +279,11 @@ def chat_with_ai(request: ChatRequest):
 
     # 분석 대상 = 별칭 구역(구역 점수가 있을 때) 또는 행정동. 말한 순서대로, 겹치면 한 번만
     targets, groups = [], []  # targets: ("area" | "dong", 이름)
+    outlines = {}  # 별칭에서 온 대상 → 지도 외곽선 (결과 화면 지도를 그 범위에 맞춘다)
     for result in resolved:
         area = predictor.alias_area(result.alias_key) if result.alias else None
         if area and predictor.predict_alias(area, category, analyzed.franchise):
+            outlines[("area", area)] = predictor.area_outline(area)
             # '해리단길' → 우1동 전체가 아니라 해리단길 구역 안 가게 자리만으로 매긴 점수
             groups.append(f"'{result.query}'은(는) {area} 구역 안 {category} 자리 {predictor.alias_sites(area, category)}곳으로 분석했어요.")
             if note := area_vs_dong_note(predictor.predict_alias(area, category, analyzed.franchise), result.dongs, analyzed.franchise):
@@ -293,6 +299,9 @@ def chat_with_ai(request: ChatRequest):
         elif result.status == "legal_group":  # '대연동' → 소속 행정동 전부 (상위 몇 개만 고르지 않는다)
             groups.append(f"'{result.query}'은(는) 행정동 {len(result.dongs)}곳({', '.join(result.dongs)})으로 나뉘어 있어 모두 분석했어요.")
         targets += [("dong", d) for d in result.dongs]
+        if result.alias:  # '남포' → 남포동 경계, '해리단길' 편의점(자리 부족) → 우1동 경계
+            for d in result.dongs:
+                outlines.setdefault(("dong", d), predictor.dong_outline([d]))
     targets = list(dict.fromkeys(targets))
     dongs = [name for _, name in targets]  # 답변·데이터 부족 목록에 쓰는 이름 (구역 이름 포함)
 
@@ -311,6 +320,8 @@ def chat_with_ai(request: ChatRequest):
         if prediction is None:
             no_data.append(name)
         else:
+            if outlines.get((kind, name)):
+                prediction = {**prediction, "outline": outlines[(kind, name)]}
             predictions.append(prediction)
 
     many = len(dongs) >= 2
