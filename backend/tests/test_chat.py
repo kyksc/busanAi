@@ -305,6 +305,20 @@ def test_alias_prediction_carries_map_outline(api, gemini):
     assert "outline" not in chat(api, "전포1동 카페").json()["prediction"]  # 일반 동 검색은 지금처럼 없음
 
 
+def test_alias_area_with_few_sites_still_maps_the_area(api, gemini, monkeypatch):
+    # 흰여울문화마을 구역(사용자가 직접 고친 범위) 안 편의점은 10곳 미만 → 점수는 영선2동, 지도는 구역 범위
+    import predictor
+    monkeypatch.setitem(predictor.area_scores, ("영선2동", "편의점", False),
+                        {"score": 40.0, "positive_factors": ["영도구 지역"], "negative_factors": []})
+    monkeypatch.setitem(predictor.category_average, ("편의점", False), 50.0)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["흰여울마을"], category="편의점"), *GEMINI_DOWN]
+    body = chat(api, "흰여울마을 편의점").json()
+    assert body["reply"].startswith("'흰여울마을' 구역 안 편의점 자리는 1곳뿐이라 표본이 적어 영선2동 점수로 답합니다.")
+    assert body["prediction"]["dong"] == "영선2동"
+    assert body["prediction"]["outline"] == predictor.area_outline("흰여울문화마을")
+    assert body["prediction"]["outline"] != predictor.dong_outline(["영선2동"])
+
+
 def test_predict_endpoint_outline_only_for_alias(api):
     assert "outline" in api.post("/predict", json={"dong": "해리단길", "category": "카페"}).json()
     assert "outline" not in api.post("/predict", json={"dong": "전포1동", "category": "카페"}).json()

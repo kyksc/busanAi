@@ -220,8 +220,8 @@ def predict(request: PredictRequest):
     prediction = predict_survival(result.dong, category, request.franchise)
     if prediction is None:
         raise HTTPException(status_code=404, detail=no_data_reply(result.dong, category))
-    if result.alias:  # '남포' 처럼 별칭으로 물었으면 그 동 경계에 지도를 맞춘다
-        prediction = {**prediction, "outline": predictor.dong_outline([result.dong])}
+    if result.alias:  # '남포' 처럼 별칭으로 물었으면 그 동 경계(골목 구역이 있으면 구역)에 지도를 맞춘다
+        prediction = {**prediction, "outline": predictor.area_outline(area) if area else predictor.dong_outline([result.dong])}
     return prediction
 
 # Gemini 호출이 동기 함수라서 async 가 아닌 def 로 둔다 (FastAPI 가 스레드풀에서 실행 → 이벤트 루프 블로킹 방지)
@@ -299,9 +299,10 @@ def chat_with_ai(request: ChatRequest):
         elif result.status == "legal_group":  # '대연동' → 소속 행정동 전부 (상위 몇 개만 고르지 않는다)
             groups.append(f"'{result.query}'은(는) 행정동 {len(result.dongs)}곳({', '.join(result.dongs)})으로 나뉘어 있어 모두 분석했어요.")
         targets += [("dong", d) for d in result.dongs]
-        if result.alias:  # '남포' → 남포동 경계, '해리단길' 편의점(자리 부족) → 우1동 경계
-            for d in result.dongs:
-                outlines.setdefault(("dong", d), predictor.dong_outline([d]))
+        if result.alias:  # '남포' → 남포동 경계. 골목 구역이 있는데 자리가 부족해 동 점수로 답할 때도 지도는 구역 범위
+            for d in result.dongs:     # ('흰여울마을' 편의점 → 점수는 영선2동, 지도는 흰여울문화마을 구역)
+                use_area = area and len(result.dongs) == 1
+                outlines.setdefault(("dong", d), predictor.area_outline(area) if use_area else predictor.dong_outline([d]))
     targets = list(dict.fromkeys(targets))
     dongs = [name for _, name in targets]  # 답변·데이터 부족 목록에 쓰는 이름 (구역 이름 포함)
 
