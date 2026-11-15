@@ -1,0 +1,173 @@
+"""골목형 별칭(해리단길 등)의 구역 다각형 초안을 만들고, 구역 안 2024-12 점포 자리 수를 센다.
+
+왜: 채팅은 '해리단길' 을 행정동(우1동) 점수로 답하는데, 우1동에는 해운대역 아래 구남로·해수욕장 상권이 섞여 있다.
+    별칭 구역 안 자리만으로 점수를 따로 내려면 먼저 구역이 필요하다 (점수 계산은 다음 단계).
+
+구역 = 아래 재료를 합친 뒤 폭(buffer_m)을 두르고, backend DONG_ALIASES 의 행정동 경계 안으로 자른다.
+  - shops: 상호명·지점명에 별칭이 들어간 실제 점포 좌표 (T_bc3h parquet 2022~2024, 행정동 필터)
+  - roads: 출처가 말하는 도로 (OpenStreetMap 선 모양, Nominatim)
+  - path:  출처가 말하는 랜드마크를 순서대로 이은 선 (서리단길·의리단길처럼 '○~○ 잇는 길')
+  - hull=True 면 재료 전체의 볼록 껍질로 면을 만든다 (점포가 흩어진 골목 상권)
+근거 출처는 backend/normalize.py DONG_ALIASES 주석과 같다 (2026-11-15 조사).
+
+실행 (pandas·pyarrow·shapely 필요):
+  python scripts/build_alias_areas.py            # OSM 캐시가 없으면 Nominatim 조회 (1초 간격)
+출력:
+  backend/data/alias_areas.geojson   구역 다각형 + 업종별 자리 수
+  scripts/alias_areas_osm_cache.json OSM 응답 캐시 (재실행 시 네트워크 없이 같은 결과)
+"""
+import json
+import math
+import subprocess
+import sys
+import time
+import urllib.parse
+from pathlib import Path
+
+import pandas as pd
+from shapely.geometry import LineString, MultiPoint, Point, mapping, shape
+import shapely
+from shapely.ops import unary_union
+
+ROOT = Path(__file__).resolve().parent.parent
+PARQUET_DIR = ROOT / "data" / "processed" / "T_bc3h 최종"
+BOUNDARY = ROOT / "data" / "raw" / "busan_dong_boundary" / "busan_dong.geojson"
+CACHE = ROOT / "scripts" / "alias_areas_osm_cache.json"
+OUT = ROOT / "backend" / "data" / "alias_areas.geojson"
+
+sys.path.insert(0, str(ROOT / "backend"))
+from normalize import ADMIN_DONGS, DONG_ALIASES  # noqa: E402
+
+# name: 대표 별칭(구역 이름), aliases: 같은 구역을 가리키는 다른 별칭 (DONG_ALIASES 키)
+AREAS = [
+    # '해리단'(해운대로, 해운대역 남쪽)은 이름만 같고 해리단길(역 위쪽 골목) 밖이라 기준 점포에서 뺀다
+    dict(name="해리단길", aliases=[], shops=["해리단"], exclude_shops=["해리단"], hull=True, buffer_m=30,
+         roads=["우동1로20번길", "우동1로20번가길", "우동1로38번길", "우동1로38번가길"]),
+    dict(name="전포카페거리", aliases=["전리단길", "전포공구길"], shops=["전리단", "전포카페", "공구길"], hull=True, buffer_m=30,
+         roads=["전포대로199번길", "전포대로209번길", "서전로38번길", "서전로46번길", "서전로58번길", "서전로68번길", "동천로108번길"]),
+    dict(name="광리단길", aliases=[], shops=["광리단"], hull=False, buffer_m=50, roads=["수영로510번길"]),
+    dict(name="깡리단길", aliases=["깡통시장", "부평깡통시장"], shops=["깡통", "깡리단"], hull=True, buffer_m=30,
+         roads=["중구로47번길", "중구로43번길", "중구로33번길"]),
+    dict(name="부리단길", aliases=["부산대앞", "부대앞"], shops=["부리단"], hull=False, buffer_m=80, roads=["부산대학로"]),
+    dict(name="범리단길", aliases=[], shops=["범리단"], hull=False, buffer_m=50, roads=["범어사로"]),
+    dict(name="서리단길", aliases=[], shops=["서리단"], hull=False, buffer_m=60,
+         path=["비석문화마을", "임시수도기념관", "동아대학교 석당박물관"]),
+    # 구역 점수는 핵심 거리(수영동 쪽 망미번영로52번길·연수로357번길 일대)만. 망미역·F1963 쪽은 뺀다 (2026-11-15 사용자 결정)
+    # 채팅 별칭의 행정동 목록(수영동·망미1·2동)은 그대로 둔다
+    dict(name="망미단길", aliases=["망리단길"], shops=["망미단", "망리단"], hull=True, buffer_m=30, clip=["수영동"],
+         roads=["망미번영로52번길", "연수로357번길"]),
+    dict(name="하리단길", aliases=[], shops=["하리단"], hull=True, buffer_m=60,
+         roads=["낙동남로1423번길"], path=[("하단", "railway"), "에덴공원"]),
+    # 부산시 자료: 가야대로에서 동의대로 이어지는 '대학로' (도로명도 대학로, 가야1동)
+    dict(name="의리단길", aliases=[], shops=["의리단"], hull=False, buffer_m=40, roads=["대학로", "대학로36번길"]),
+]
+CHAT_CATEGORIES = ("카페", "편의점", "미용실", "치킨")
+MIN_SITES = 10  # 구역은 좁아 동(5곳)보다 높게. 모자라면 동 점수로 대신 답한다 (2026-11-15 사용자 결정)
+
+
+# ---------- 좌표계: 위경도 ↔ 미터 (부산 위도에서 등거리 근사, 수 km 범위라 오차 무시) ----------
+LAT0 = 35.15
+KX, KY = 111320 * math.cos(math.radians(LAT0)), 110540
+to_m = lambda g: shapely.transform(g, lambda c: c * [KX, KY])
+to_deg = lambda g: shapely.transform(g, lambda c: c / [KX, KY])
+
+
+# ---------- OSM 조회 (캐시) ----------
+cache = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
+
+def nominatim(q):
+    if q not in cache:
+        url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
+            {"q": q + " 부산", "format": "json", "limit": 10, "countrycodes": "kr", "polygon_geojson": 1})
+        out = subprocess.run(["curl", "-s", "-m", "30", "-A", "Mozilla/5.0 (research script)", url],
+                             capture_output=True, text=True).stdout
+        cache[q] = [r for r in json.loads(out or "[]") if "부산" in r["display_name"]]
+        time.sleep(1.1)
+    return cache[q]
+
+def road_lines(name, gu):
+    """도로 이름이 정확히 같고 그 구에 있는 OSM 선만."""
+    geoms = []
+    for r in nominatim(name):
+        if r.get("name") == name and gu in r["display_name"] and r["geojson"]["type"] in ("LineString", "MultiLineString"):
+            geoms.append(shape(r["geojson"]))
+    return geoms
+
+def landmark_point(name, gu):
+    # ("하단", "railway") 처럼 OSM 분류를 같이 주면 그 분류만 (역 이름이 동네 이름과 같은 경우)
+    name, cls = name if isinstance(name, tuple) else (name, None)
+    for r in nominatim(name):
+        if gu in r["display_name"] and (cls is None or r["class"] == cls):
+            return Point(float(r["lon"]), float(r["lat"]))
+    raise ValueError(f"랜드마크 좌표 없음: {name} ({gu})")
+
+
+# ---------- 데이터 ----------
+# 행정동 경계. 한 동이 여러 도형(part)으로 나뉜 경우 합친다
+_b = {}
+for f in json.loads(BOUNDARY.read_text(encoding="utf-8"))["features"]:
+    _b.setdefault(f["properties"]["dong"], []).append(shape(f["geometry"]))
+boundary = {k: unary_union(v) for k, v in _b.items()}
+
+cols = ["상호명", "지점명", "행정동명", "업종", "위도", "경도", "인허가_매칭", "건물_상태"]
+history = pd.concat([pd.read_parquet(PARQUET_DIR / f, columns=cols) for f in ("train.parquet", "val.parquet", "test.parquet")])
+sites = pd.read_parquet(PARQUET_DIR / "test.parquet", columns=cols)  # 관측시점 2024-12 = 동 점수표와 같은 시점
+for df in (history, sites):
+    df["위도"] = pd.to_numeric(df["위도"], errors="coerce")
+    df["경도"] = pd.to_numeric(df["경도"], errors="coerce")
+sites = sites[(sites["인허가_매칭"] == 1) & (sites["건물_상태"] == "정상")].dropna(subset=["위도", "경도"])  # 동 점수표와 같은 모집단
+names = history["상호명"].fillna("") + " " + history["지점명"].fillna("")
+
+
+# ---------- 구역 만들기 ----------
+features, report = [], []
+for a in AREAS:
+    dongs = list(a.get("clip") or DONG_ALIASES[a["name"]])  # 구역을 자를 행정동 (기본은 채팅 별칭과 같은 동)
+    gu = ADMIN_DONGS[dongs[0]]["gu"]
+    clip = unary_union([boundary[d] for d in dongs])
+
+    shop_rows = history[names.str.contains("|".join(a["shops"])) & history["행정동명"].isin(dongs)]
+    shop_rows = shop_rows[~shop_rows["상호명"].isin(a.get("exclude_shops", []))]
+    shop_rows = shop_rows.drop_duplicates(subset=["위도", "경도"]).dropna(subset=["위도", "경도"])
+    parts = [Point(x, y) for x, y in zip(shop_rows["경도"], shop_rows["위도"])]
+    for r in a.get("roads", []):
+        lines = road_lines(r, gu)
+        if not lines:
+            print(f"  ⚠️ {a['name']}: OSM 도로 없음 {r}")
+        parts += [line.intersection(clip.buffer(0.002)) for line in lines]  # 긴 도로는 구역 동 근처만
+    parts += [landmark_point(p, gu) for p in a.get("points", [])]
+    if a.get("path"):
+        parts.append(LineString([landmark_point(p, gu).coords[0] for p in a["path"]]))
+    parts = [p for p in parts if not p.is_empty]
+
+    geom_m = unary_union([to_m(p) for p in parts])
+    if a["hull"]:
+        geom_m = geom_m.convex_hull
+    area = to_deg(geom_m.buffer(a["buffer_m"])).intersection(clip)
+
+    inside = sites[[area.contains(Point(x, y)) for x, y in zip(sites["경도"], sites["위도"])]]
+    counts = inside["업종"].value_counts().to_dict()
+    features.append({
+        "type": "Feature",
+        "properties": {
+            "name": a["name"], "aliases": a["aliases"], "dongs": dongs, "gu": gu,
+            "sites": int(len(inside)),
+            "sites_by_category": {k: int(v) for k, v in counts.items()},
+            "anchor_shops": int(len(shop_rows)),
+            "anchors": [[round(x, 6), round(y, 6), n] for x, y, n in zip(shop_rows["경도"], shop_rows["위도"], shop_rows["상호명"])],
+            "area_m2": round(to_m(area).area),
+            "method": {k: a.get(k) for k in ("shops", "exclude_shops", "roads", "path", "points", "hull", "buffer_m", "clip")},
+        },
+        "geometry": mapping(area),
+    })
+    chat = " ".join(f"{c} {counts.get(c, 0)}" for c in CHAT_CATEGORIES)
+    report.append((a["name"], len(shop_rows), len(inside), sum(v >= MIN_SITES for v in counts.values()), chat, round(to_m(area).area / 1e4, 1)))
+
+CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+OUT.write_text(json.dumps({"type": "FeatureCollection", "how": __doc__.split("\n\n")[2], "features": features},
+                          ensure_ascii=False), encoding="utf-8")
+
+print(f"{'구역':<8} 기준점포 자리 {MIN_SITES}곳이상업종  채팅4업종  면적(ha)")
+for r in report:
+    print(f"{r[0]:<8} {r[1]:>4} {r[2]:>5} {r[3]:>4}   {r[4]}  {r[5]}")
+print(f"→ {OUT.relative_to(ROOT)}")
