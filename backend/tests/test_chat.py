@@ -186,10 +186,24 @@ def test_compare_keeps_dongs_with_score_when_one_has_no_data(api, gemini):
 def test_every_dong_without_data(api, gemini):
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["서면"], category="치킨집")]
     body = chat(api, "서면 치킨집").json()
-    assert body["reply"].startswith("부전1동, 부전2동 모두 치킨 자리가 너무 적어서(5곳 미만)")
+    assert body["reply"].startswith("'서면'은(는) 행정동 2곳(부전1동, 부전2동)에 걸쳐 있어 모두 분석했어요.")
+    assert "부전1동, 부전2동 모두 치킨 자리가 너무 적어서(5곳 미만)" in body["reply"]
     assert body["noDataDongs"] == ["부전1동", "부전2동"]
     assert "comparison" not in body
     assert len(gemini.calls) == 1
+
+
+def test_alias_reply_says_which_dongs(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "해리단길 카페 어때").json()
+    # 샘플 점수표에 우1동 카페가 없어 데이터 부족 답변 — 그래도 어느 동 기준인지 먼저 말한다
+    assert body["reply"].startswith("'해리단길'은(는) 우1동 기준으로 분석했어요.")
+    assert "우1동에는 카페 자리가 너무 적어서" in body["reply"]
+
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전리단길"], category="카페"), *GEMINI_DOWN]
+    body = chat(api, "전리단길 카페 어때").json()
+    assert body["reply"].startswith("'전리단길'은(는) 행정동 2곳(전포1동, 전포2동)에 걸쳐 있어 모두 분석했어요.")
+    assert body["intent"] == "compare"
 
 
 def test_mixed_legal_and_admin_dongs_are_all_expanded(api, gemini):
@@ -299,7 +313,8 @@ def test_predict_endpoint_franchise(api):
 
 
 def test_predict_endpoint_rejects_bad_input(api):
-    assert api.post("/predict", json={"dong": "서면", "category": "카페"}).status_code == 422
+    res = api.post("/predict", json={"dong": "서면", "category": "카페"})
+    assert res.status_code == 422 and "걸쳐 있어요" in res.json()["detail"]
     res = api.post("/predict", json={"dong": "대연동", "category": "카페"})  # /predict 는 동 하나만 돌려주므로 되묻는다
     assert res.status_code == 422 and "대연1동" in res.json()["detail"]
     assert api.post("/predict", json={"dong": "전포1동", "category": "한식"}).status_code == 422

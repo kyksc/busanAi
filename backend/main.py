@@ -82,7 +82,8 @@ def dong_question(result):
     """동 확정에 실패했을 때 되묻는 문구. 확정됐으면 None.
     legal_group('대연동')은 /chat 에서는 전부 분석하지만, 동 하나만 돌려주는 /predict 에서는 되묻는다."""
     if result.status in ("ambiguous", "legal_group"):
-        return f"'{result.query}'은(는) {', '.join(label_dongs(result.candidates))}(으)로 나뉘어 있어요. 어느 동을 분석해드릴까요?"
+        spread = "에 걸쳐 있어요" if result.alias else "(으)로 나뉘어 있어요"
+        return f"'{result.query}'은(는) {', '.join(label_dongs(result.candidates))}{spread}. 어느 동을 분석해드릴까요?"
     if result.status == "district":
         return f"'{result.query}'({result.gu})에는 여러 동이 있어요. 분석할 동 이름으로 알려주세요! (예: {', '.join(result.candidates[:3])})"
     if result.status == "not_found":
@@ -184,7 +185,10 @@ def chat_with_ai(request: ChatRequest):
         result = resolve_dong(raw)
         if not result.dongs:  # 구가 다른 동명이동('송정동')·구 이름·부산 밖 → 되묻기
             return ChatResponse(intent=intent, reply=dong_question(result))
-        if result.status == "legal_group":  # '대연동' → 소속 행정동 전부 (상위 몇 개만 고르지 않는다)
+        if result.alias:  # '해리단길' → 우1동 / '망미단길' → 수영동·망미1동·망미2동 (점수는 행정동 단위라 기준 동을 밝힌다)
+            where = f"{result.dongs[0]} 기준으로" if len(result.dongs) == 1 else f"행정동 {len(result.dongs)}곳({', '.join(result.dongs)})에 걸쳐 있어 모두"
+            groups.append(f"'{result.query}'은(는) {where} 분석했어요.")
+        elif result.status == "legal_group":  # '대연동' → 소속 행정동 전부 (상위 몇 개만 고르지 않는다)
             groups.append(f"'{result.query}'은(는) 행정동 {len(result.dongs)}곳({', '.join(result.dongs)})으로 나뉘어 있어 모두 분석했어요.")
         dongs += [d for d in result.dongs if d not in dongs]
 
@@ -208,7 +212,8 @@ def chat_with_ai(request: ChatRequest):
 
     many = len(dongs) >= 2
     if not predictions:
-        return ChatResponse(intent=intent, reply=all_no_data_reply(dongs, category), noDataDongs=no_data if many else None)
+        reply = "\n\n".join([*groups, all_no_data_reply(dongs, category)])  # '해리단길' 처럼 물었으면 어느 동 기준인지 먼저 밝힌다
+        return ChatResponse(intent=intent, reply=reply, noDataDongs=no_data if many else None)
 
     answer = (llm.generate_answer(request.message, predictions, analyzed.franchise, no_data)
               or template_answer(predictions, no_data))

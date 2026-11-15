@@ -34,17 +34,52 @@ def test_resolve_ok(query, dong):
 @pytest.mark.parametrize("query, dongs", [
     ("대연동", ["대연1동", "대연3동", "대연4동", "대연5동", "대연6동"]),
     ("연산동", ["연산1동", "연산2동", "연산3동", "연산4동", "연산5동", "연산6동", "연산8동", "연산9동"]),
-    ("서면", ["부전1동", "부전2동"]),
     ("전포", ["전포1동", "전포2동"]),
     ("우동", ["우1동", "우2동", "우3동"]),
     ("해운대구 우동", ["우1동", "우2동", "우3동"]),
-    ("센텀동", ["우1동", "우2동", "우3동"]),  # 별칭 + '동'
 ])
 def test_resolve_legal_group(query, dongs):
     # 같은 구 안 여러 행정동으로 나뉜 법정동 → 되묻지 않고 소속 행정동 전부
     result = resolve_dong(query)
     assert result.status == "legal_group"
     assert sorted(result.dongs) == sorted(dongs)
+
+
+@pytest.mark.parametrize("query, dongs", [
+    ("해리단길", ["우1동"]),
+    ("해운대구 해리단길", ["우1동"]),
+    ("전리단길", ["전포1동", "전포2동"]),
+    ("망미단길", ["수영동", "망미1동", "망미2동"]),
+    ("하리단길", ["하단1동", "하단2동"]),
+    ("의리단길", ["가야1동"]),
+    ("서리단길", ["아미동", "부민동"]),
+    ("서면", ["부전1동", "부전2동"]),
+    ("센텀", ["우2동", "재송1동"]),
+    ("센텀동", ["우2동", "재송1동"]),  # 별칭 + '동'
+    ("광안리", ["광안2동", "민락동"]),
+    ("해운대해수욕장", ["우1동", "중1동"]),
+    ("경성대·부경대", ["대연3동"]),
+    ("biff 광장", ["남포동"]),
+    ("남포", ["남포동"]),
+])
+def test_resolve_alias(query, dongs):
+    # 별칭은 그 지역이 실제로 걸친 행정동 전부. 하나면 ok, 같은 구 여러 개면 legal_group
+    result = resolve_dong(query)
+    assert result.alias
+    assert sorted(result.dongs) == sorted(dongs)
+    assert result.status == ("ok" if len(dongs) == 1 else "legal_group")
+
+
+def test_alias_with_wrong_district_is_not_found():
+    assert resolve_dong("수영구 해리단길").status == "not_found"
+
+
+def test_every_alias_points_to_real_dongs_in_one_district():
+    from normalize import ADMIN_DONGS, DONG_ALIASES
+    for name, dongs in DONG_ALIASES.items():
+        assert dongs and all(d in ADMIN_DONGS for d in dongs), name
+        assert len({ADMIN_DONGS[d]["gu"] for d in dongs}) == 1, name  # 구가 섞이면 되묻기로 빠진다
+        assert resolve_dong(name).dongs, name
 
 
 def test_resolve_ambiguous_across_districts():
