@@ -90,6 +90,38 @@ def dong_question(result):
         return f"부산에서 '{result.query}' 동을 찾지 못했어요. 현재는 부산 지역만 분석할 수 있어요. 동 이름을 다시 확인해주세요."
     return None
 
+SIMILAR_GAP = 5  # 구역 점수와 동 점수 차이가 이보다 작으면 '비슷' 으로 보고 이유를 붙이지 않는다
+# 구·동 단위 피처는 구역과 그 동이 같은 값이라 '왜 동과 다른지' 의 이유가 될 수 없다 → 이유에서 뺀다
+# (남는 건 반경 300m 가게 수·밀도, 역, 건물, 병의원처럼 자리마다 다른 피처)
+AREA_WIDE_FEATURES = {"구", "동총인구", "20대비율", "30-40대비율", "1인가구비율", "세대당인구", "동점포증감률", "업종점포증감률"}
+
+def local_reasons(factors: list[dict], k: int = 2):
+    labels = [f["label"] for f in factors
+              if f["feature"].rstrip("_") not in AREA_WIDE_FEATURES and not f["feature"].startswith("factor_")]
+    return labels[:k]
+
+def area_vs_dong_note(area_pred: dict, dongs: list[str], franchise: bool):
+    """구역 점수가 소속 동 점수와 다를 때 이유 한 문장. 근거는 구역 점수표의 실제 요인 문장만 쓴다 (지어내지 않음).
+    낮으면 구역의 감점 요인, 높으면 가점 요인 중 자리마다 다른 피처 상위 2개. 동 점수가 없거나 차이가 작으면 None."""
+    area, category, score = area_pred["dong"], area_pred["category"], area_pred["score"]
+    dong_scores = [(d, p["score"]) for d in dongs if (p := predict_survival(d, category, franchise))]
+    lower = [(d, s) for d, s in dong_scores if s - score >= SIMILAR_GAP]   # 구역이 더 낮은 동
+    higher = [(d, s) for d, s in dong_scores if score - s >= SIMILAR_GAP]  # 구역이 더 높은 동
+    if not lower and not higher:
+        return None
+    named = lambda pairs: "·".join(f"{d}({s}점)" for d, s in pairs)
+    parts, reasons = [], []
+    if higher:
+        parts.append(f"{named(higher)}보다 높고" if lower else f"{named(higher)} 전체보다 높아요.")
+        if labels := local_reasons(area_pred["positives"]):
+            reasons.append("점수를 올린 요인: " + ", ".join(labels))
+    if lower:
+        parts.append(f"{named(lower)}보다 낮아요." if higher else f"{named(lower)} 전체보다 낮아요.")
+        if labels := local_reasons(area_pred["negatives"]):
+            reasons.append("점수를 낮춘 요인: " + ", ".join(labels))
+    note = f"{area} {category} 점수({score}점)는 {' '.join(parts)}"
+    return note + (f" 구역 안 {'; '.join(reasons)}." if reasons else "")
+
 def compare_needs_more(intent, raw_dongs, dongs):
     if len(raw_dongs) == 1:
         return ChatResponse(intent=intent, reply=f"'{raw_dongs[0]}'와(과) 비교할 동네를 하나 더 알려주세요!")
@@ -208,6 +240,8 @@ def chat_with_ai(request: ChatRequest):
         if area and predictor.predict_alias(area, category, analyzed.franchise):
             # '해리단길' → 우1동 전체가 아니라 해리단길 구역 안 가게 자리만으로 매긴 점수
             groups.append(f"'{result.query}'은(는) {area} 구역 안 {category} 자리 {predictor.alias_sites(area, category)}곳으로 분석했어요.")
+            if note := area_vs_dong_note(predictor.predict_alias(area, category, analyzed.franchise), result.dongs, analyzed.franchise):
+                groups.append(note)  # 골목 점수가 동 전체와 왜 다른지 (구역 요인 근거)
             targets.append(("area", area))
             continue
         if area and predictor.alias_sites(area, category) < predictor.alias_min_sites:  # 구역은 있지만 그 업종 자리가 적다 → 동 점수로 대신

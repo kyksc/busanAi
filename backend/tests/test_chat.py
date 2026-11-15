@@ -216,6 +216,44 @@ def test_alias_area_score_is_used(api, gemini):
     assert body["reply"].startswith("'해리단길'은(는) 해리단길 구역 안 카페 자리 53곳으로 분석했어요.")
 
 
+def _set_dong_score(monkeypatch, dong, score):
+    import predictor
+    row = {"score": score, "positive_factors": ["부산진구 지역"], "negative_factors": []}
+    monkeypatch.setitem(predictor.area_scores, (dong, "카페", False), row)
+
+
+def test_alias_area_lower_than_dong_explains_why(api, gemini, monkeypatch):
+    _set_dong_score(monkeypatch, "우1동", 70.0)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    reply = chat(api, "해리단길 카페").json()["reply"]
+    # 이유는 구역 점수표의 실제 감점 요인 문장 (샘플: 반경 300m 안 카페 60곳)
+    assert "해리단길 카페 점수(52.8점)는 우1동(70.0점) 전체보다 낮아요. 구역 안 점수를 낮춘 요인: 반경 300m 안 카페 60곳 (상위 3%)." in reply
+
+
+def test_alias_area_higher_than_dong_explains_why(api, gemini, monkeypatch):
+    _set_dong_score(monkeypatch, "우1동", 28.5)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    reply = chat(api, "해리단길 카페").json()["reply"]
+    assert "우1동(28.5점) 전체보다 높아요. 구역 안 점수를 올린 요인: 반경 300m 안 가게 중 카페 비율 9.6% (상위 9%)." in reply
+
+
+def test_area_reason_skips_district_wide_factors():
+    # '금정구 지역'·'동 20대 비율' 처럼 구역과 동이 같은 값인 요인은 동과 다른 이유가 될 수 없다
+    import main
+    factors = [{"feature": "구", "label": "금정구 지역", "value": -0.1},
+               {"feature": "20대비율", "label": "동 20대 비율 30%", "value": -0.05},
+               {"feature": "반경300m_동종업종수", "label": "반경 300m 안 카페 81곳 (상위 5%)", "value": -0.04}]
+    assert main.local_reasons(factors) == ["반경 300m 안 카페 81곳 (상위 5%)"]
+
+
+def test_alias_area_similar_to_dong_or_dong_without_score_has_no_reason(api, gemini, monkeypatch):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    assert "전체보다" not in chat(api, "해리단길 카페").json()["reply"]  # 샘플에 우1동 카페 점수 없음
+    _set_dong_score(monkeypatch, "우1동", 55.0)  # 차이 2.2점 < 5
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="카페"), *GEMINI_DOWN]
+    assert "전체보다" not in chat(api, "해리단길 카페").json()["reply"]
+
+
 def test_alias_area_with_few_sites_falls_back_to_dong(api, gemini):
     # 해리단길 구역 안 편의점은 4곳(10곳 미만) → 우1동 점수로 대신 답하고 그 사실을 밝힌다
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["해리단길"], category="편의점"), *GEMINI_DOWN]
