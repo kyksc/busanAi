@@ -205,6 +205,57 @@ def test_predict_endpoint_rejects_bad_input(api):
     assert api.post("/predict", json={"dong": "남포동", "category": "카페"}).status_code == 404
 
 
+# ---------- /explain (조건 분석 페이지) ----------
+
+def test_explain_skips_question_parsing(api, gemini):
+    gemini.responses = ["전포1동 카페는 8.7점이에요."]
+    res = api.post("/explain", json={"dong": "전포1동", "category": "커피숍"})
+    assert res.status_code == 200
+    body = res.json()
+    assert set(body["prediction"]) == PREDICT_KEYS
+    assert body["prediction"]["score"] == 8.7
+    assert body["reply"] == "전포1동 카페는 8.7점이에요."
+    assert [c["model"] for c in gemini.calls] == ["fake-main"]  # Flash-Lite 질문 해석 없음
+    assert "개인 카페" in gemini.calls[0]["contents"]
+
+
+def test_explain_franchise(api, gemini):
+    gemini.responses = ["좋아요."]
+    body = api.post("/explain", json={"dong": "전포1동", "category": "카페", "franchise": True}).json()
+    assert body["prediction"]["score"] == 7.7
+    assert "프랜차이즈 카페" in gemini.calls[0]["contents"]
+
+
+def test_explain_without_gemini_uses_template(api, monkeypatch):
+    monkeypatch.setattr(llm, "client", None)
+    res = api.post("/explain", json={"dong": "전포1동", "category": "카페"})
+    assert res.status_code == 200  # /chat 과 달리 503 이 아님
+    assert res.json()["reply"].startswith("전포1동 카페의 점수는 8.7점")
+
+
+def test_explain_with_made_up_number_falls_back_to_template(api, gemini):
+    gemini.responses = ["생존 확률은 73%예요."]
+    reply = api.post("/explain", json={"dong": "전포1동", "category": "카페"}).json()["reply"]
+    assert "73" not in reply and "8.7점" in reply
+
+
+def test_explain_accepts_every_category_in_score_table(api, gemini):
+    # 조건 분석 페이지는 점수표의 업종을 전부 보여 준다. 채팅·/predict 는 4개 업종만
+    gemini.responses = ["좋아요."]
+    res = api.post("/explain", json={"dong": "전포1동", "category": "요리 주점"})
+    assert res.status_code == 200
+    assert res.json()["prediction"]["category"] == "요리 주점"  # 띄어쓰기가 지워지지 않는다
+    assert api.post("/predict", json={"dong": "전포1동", "category": "요리 주점"}).status_code == 422
+
+
+def test_explain_rejects_bad_input(api, gemini):
+    assert api.post("/explain", json={"dong": "서면", "category": "카페"}).status_code == 422
+    res = api.post("/explain", json={"dong": "전포1동", "category": "한식"})
+    assert res.status_code == 422 and "점수표에 없는 업종" in res.json()["detail"]
+    assert api.post("/explain", json={"dong": "남포동", "category": "카페"}).status_code == 404
+    assert gemini.calls == []  # 입력이 틀리면 Gemini 를 부르지 않는다
+
+
 def test_health(api):
     body = api.get("/health").json()
     assert body["status"] == "ok"

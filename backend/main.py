@@ -64,6 +64,10 @@ class PredictRequest(BaseModel):
     category: str
     franchise: bool = False  # PRD F1: 프랜차이즈 여부 (기본 개인 가게)
 
+class ExplainResponse(BaseModel):
+    prediction: PredictResponse  # /predict 와 같은 점수·요인
+    reply: str                   # 점수 설명 문장 (Gemini, 안 되면 템플릿)
+
 class ChatRequest(BaseModel):
     message: str
     history: list[ChatMessage] = []  # 프론트가 보내는 최근 3턴 (서버에서도 3턴만 사용)
@@ -116,12 +120,14 @@ def health():
         "auth": auth.is_enabled(),           # False 면 로그인 없이 누구나 호출 가능 (로컬 개발용)
     }
 
-# /predict · /chat 은 로그인한 사용자만 (Authorization: Bearer <Supabase access_token>). 없거나 틀리면 401
-@app.post("/predict", response_model=PredictResponse, dependencies=[Depends(auth.require_user)])
-def predict(request: PredictRequest):
-    category = normalize_category(request.category)
-    if category not in SUPPORTED_CATEGORIES:
-        raise HTTPException(status_code=422, detail=unsupported_category_reply(request.category))
+def checked_prediction(request: PredictRequest, categories=SUPPORTED_CATEGORIES):
+    """동·업종을 확정해 점수를 찾는다. 모호하거나 지원하지 않으면 422, 그 동에 자리가 적으면 404."""
+    # 점수표 업종명 그대로 오면 정규화하지 않는다 (normalize_category 가 '요리 주점' 의 띄어쓰기를 지운다)
+    category = request.category if request.category in categories else normalize_category(request.category)
+    if category not in categories:
+        detail = (unsupported_category_reply(request.category) if categories is SUPPORTED_CATEGORIES
+                  else f"'{request.category}'은(는) 점수표에 없는 업종이에요.")
+        raise HTTPException(status_code=422, detail=detail)
     result = resolve_dong(request.dong)
     if result is None or result.status != "ok":
         detail = dong_question(result) if result else "동 이름을 입력해주세요."
@@ -130,6 +136,21 @@ def predict(request: PredictRequest):
     if prediction is None:
         raise HTTPException(status_code=404, detail=no_data_reply(result.dong, category))
     return prediction
+
+# /predict · /explain · /chat 은 로그인한 사용자만 (Authorization: Bearer <Supabase access_token>). 없거나 틀리면 401
+@app.post("/predict", response_model=PredictResponse, dependencies=[Depends(auth.require_user)])
+def predict(request: PredictRequest):
+    return checked_prediction(request)
+
+# 조건 분석 페이지(/simulator)용. 고른 조건을 그대로 받으므로 질문 해석(Flash-Lite)을 건너뛰고 답변 모델만 부른다.
+# 그 페이지가 점수표의 업종 전부(38개)를 보여 주므로 4개로 막지 않는다. Gemini 가 안 되면 503 대신 템플릿 답변
+@app.post("/explain", response_model=ExplainResponse, dependencies=[Depends(auth.require_user)])
+def explain(request: PredictRequest):
+    prediction = checked_prediction(request, predictor.table_categories() or SUPPORTED_CATEGORIES)
+    shop = "프랜차이즈" if request.franchise else "개인"
+    question = f"{prediction['dong']} {shop} {prediction['category']} 창업 전망을 알려 주세요."
+    reply = llm.generate_answer(question, [prediction], request.franchise) or template_answer([prediction])
+    return ExplainResponse(prediction=prediction, reply=reply)
 
 # Gemini 호출이 동기 함수라서 async 가 아닌 def 로 둔다 (FastAPI 가 스레드풀에서 실행 → 이벤트 루프 블로킹 방지)
 @app.post("/chat", response_model=ChatResponse, response_model_exclude_none=True, dependencies=[Depends(auth.require_user)])

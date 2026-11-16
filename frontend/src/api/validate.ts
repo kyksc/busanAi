@@ -1,4 +1,4 @@
-import type { ChatResponse, PredictResponse, ShapFactor } from '../types/api'
+import type { ChatResponse, ExplainResponse, PredictResponse, ShapFactor } from '../types/api'
 
 // 백엔드 응답이 types/api.ts의 약속과 맞는지 실제로 확인한다.
 // TypeScript 타입은 실행 중에는 아무것도 검사하지 않아서, 필드 이름 하나만 달라도
@@ -61,4 +61,10 @@ export function parseChatResponse(v: unknown): ChatResponse {
   const reply = str(v, 'reply', '응답')
   const prediction = v.prediction == null ? undefined : parsePrediction(v.prediction)
   return { reply, prediction }
+}
+
+/** POST /explain 응답. /chat 과 달리 prediction 이 항상 있다 */
+export function parseExplainResponse(v: unknown): ExplainResponse {
+  if (!isObject(v)) throw new ResponseFormatError('응답', '객체', v)
+  return { prediction: parsePrediction(v.prediction), reply: str(v, 'reply', '응답') }
 }
