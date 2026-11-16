@@ -71,19 +71,20 @@ create table if not exists closure_stats (
   primary key (city, obs_year, industry, gu, dong)
 );
 
--- 모델 예측 결과 (백엔드/모델 담당이 채운다): 동 x 업종 점수. 2026-11-15 서울 점수도 city 열로 나눠 넣기로 함
+-- 모델 예측 결과 (백엔드/모델 담당이 채운다): 동 x 업종 x 프랜차이즈 점수. 2026-11-16 모델 점수표(area_scores.json) 모양으로 맞춤
 create table if not exists dong_prediction_scores (
-  city       text not null,              -- '부산' / '서울'
-  gu         text not null,              -- 다른 표처럼 도시 이름 없이 ('중구'). 모델 점수표의 '서울 중구'는 city='서울', gu='중구'로 나눠 넣는다
-  dong       text not null,
-  industry   text not null,
-  score      double precision,           -- 0~100
-  survival_prob double precision,
-  grid_count int,                        -- 계산에 쓴 100m 격자 수
-  model_ver  text,
+  city       text    not null,           -- '부산' / '서울'
+  gu         text    not null,           -- 도시 이름 없이 ('중구'). 구 이름이 두 도시에 같으니 city 와 같이 건다. 모델 점수표의 '서울 중구'는 city='서울', gu='중구'로 나눠 넣는다
+  dong       text    not null,           -- 행정동
+  industry   text    not null,           -- 38업종 (stores.industry_minor, closure_stats.industry 와 같은 이름)
+  franchise  boolean not null,           -- 프랜차이즈 가게로 열 때의 점수면 true, 개인 가게면 false
+  score      double precision not null,  -- 0~100. 같은 도시·업종·프랜차이즈 설정 안에서 동끼리 비교한 백분위 (높을수록 1년 안 폐업 위험이 낮은 편). 확률 아님
+  sites      int     not null,           -- 점수를 낸 그 동의 같은 업종 자리 수 (5곳 미만인 동은 행이 없음)
+  model_ver  text    not null,           -- 예: T_bc3h_seoul
   created_at timestamptz default now(),
-  primary key (city, gu, dong, industry)
+  primary key (city, gu, dong, industry, franchise)
 );
+create index if not exists dong_prediction_scores_rank_idx on dong_prediction_scores (city, industry, franchise, score desc);
 
 -- ---- 읽기 전용 접근 (PRD 10장: 키워드 차단 + 읽기 전용 계정 + RLS 이중 강제) ----
 alter table stores            enable row level security;
