@@ -1,81 +1,98 @@
 import type { PredictResponse, ShapFactor } from '../types/api'
 
-// 조건 선택 페이지 데이터. scripts/build_simulator_json.py 가 model/area_scores.json(백엔드 /predict와 같은 점수표)으로 만든
-// public/data/simulator.json 을 페이지에 들어갈 때 한 번 받아 온다. 약 2.7MB(전송 시 gzip 약 400KB)라 번들에 넣지 않는다.
+// 조건 분석 페이지 데이터. scripts/build_simulator_json.py 가 model/t_bc3h_seoul/{city}/area_scores.json 으로 만든
+// public/data/simulator_{city}.json 을 그 도시를 고를 때 한 번 받아 온다. 부산 약 2.4MB(gzip 약 340KB), 서울 약 6.2MB(gzip 약 850KB)라
+// 번들에 넣지 않고 도시별로 나눴다. 부산 점수표는 백엔드 /predict·/explain 이 읽는 표와 같다.
 
-type RawFactor = [feature: number, value: number | string, shap: number, text: string]
+export type City = 'busan' | 'seoul'
+export const CITIES: { id: City; name: string }[] = [
+  { id: 'busan', name: '부산' },
+  { id: 'seoul', name: '서울' },
+]
+export const cityName = (city: City) => CITIES.find((c) => c.id === city)!.name
+
+type RawFactor = [feature: number, shap: number, text: string]
 type RawRow = [category: number, dong: number, franchise: 0 | 1, score: number, sites: number, pos: RawFactor[], neg: RawFactor[]]
 
 interface RawData {
+  city: string
   modelVersion: string | null
   categories: string[]
-  dongs: SimDong[]
+  dongs: { name: string; gu: string; note?: string }[]
   features: string[]
   rows: RawRow[]
 }
 
 export interface SimDong {
+  id: string // "구 동" — 같은 동 이름이 여러 구에 있어서(서울 신사동 등) 이름만으로는 구분이 안 된다
   name: string
   gu: string
-  lat: number
-  lng: number
+  note?: string // 보조 표기 (예: 용신동 → "현재 신설동·용두동")
 }
 
 export interface Factor {
   feature: string
-  value: number | string // 그 동의 실제 값 (동 안 자리들의 중앙값)
   shap: number // 양수 = 생존 쪽
-  text: string
+  text: string // 그 동의 실제 값(동 안 자리들의 중앙값)이 들어간 문장
 }
 
 export interface Score {
   dong: SimDong
   category: string
   franchise: boolean
-  score: number // 같은 업종·같은 프랜차이즈 설정 안 동 백분위 (0~100)
+  score: number // 같은 도시·업종·프랜차이즈 설정 안 동 백분위 (0~100)
   sites: number // 점수를 낸 같은 업종 자리 수
   positives: Factor[]
   negatives: Factor[]
 }
 
 export interface SimData {
+  city: City
+  cityName: string
   modelVersion: string | null
   categories: string[]
   dongs: SimDong[]
   gus: string[]
-  get(category: string, dong: string, franchise: boolean): Score | undefined
+  dong(id: string): SimDong | undefined
+  get(category: string, dongId: string, franchise: boolean): Score | undefined
   /** 그 업종·설정에서 점수가 있는 동, 점수 높은 순 */
   ranked(category: string, franchise: boolean): Score[]
   average(category: string, franchise: boolean): number
 }
 
-const key = (category: string, dong: string, franchise: boolean) => `${category}|${dong}|${franchise ? 1 : 0}`
+const key = (category: string, dongId: string, franchise: boolean) => `${category}|${dongId}|${franchise ? 1 : 0}`
 
-let loading: Promise<SimData> | null = null
+const loading = new Map<City, Promise<SimData>>()
 
-export function loadSimData(): Promise<SimData> {
-  loading ??= fetch('/data/simulator.json')
-    .then((res) => {
-      if (!res.ok) throw new Error(`점수표를 불러오지 못했습니다 (${res.status})`)
-      return res.json() as Promise<RawData>
-    })
-    .then(build)
-    .catch((err: unknown) => {
-      loading = null // 실패하면 다음 방문 때 다시 받는다
-      throw err
-    })
-  return loading
+export function loadSimData(city: City): Promise<SimData> {
+  let p = loading.get(city)
+  if (!p) {
+    p = fetch(`/data/simulator_${city}.json`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`점수표를 불러오지 못했습니다 (${res.status})`)
+        return res.json() as Promise<RawData>
+      })
+      .then((raw) => build(city, raw))
+      .catch((err: unknown) => {
+        loading.delete(city) // 실패하면 다음에 다시 받는다
+        throw err
+      })
+    loading.set(city, p)
+  }
+  return p
 }
 
-function build(raw: RawData): SimData {
+function build(city: City, raw: RawData): SimData {
   const byKey = new Map<string, Score>()
   const groups = new Map<string, Score[]>() // (업종, 설정) → 동 점수들
+  const dongs: SimDong[] = raw.dongs.map((d) => ({ ...d, id: `${d.gu} ${d.name}` }))
+  const byId = new Map(dongs.map((d) => [d.id, d]))
 
-  const toFactor = ([f, value, shap, text]: RawFactor): Factor => ({ feature: raw.features[f], value, shap, text })
+  const toFactor = ([f, shap, text]: RawFactor): Factor => ({ feature: raw.features[f], shap, text })
 
   for (const [c, d, fr, score, sites, pos, neg] of raw.rows) {
     const row: Score = {
-      dong: raw.dongs[d],
+      dong: dongs[d],
       category: raw.categories[c],
       franchise: fr === 1,
       score,
@@ -83,7 +100,7 @@ function build(raw: RawData): SimData {
       positives: pos.map(toFactor),
       negatives: neg.map(toFactor),
     }
-    byKey.set(key(row.category, row.dong.name, row.franchise), row)
+    byKey.set(key(row.category, row.dong.id, row.franchise), row)
     const g = `${row.category}|${fr}`
     if (!groups.has(g)) groups.set(g, [])
     groups.get(g)!.push(row)
@@ -98,11 +115,14 @@ function build(raw: RawData): SimData {
   const group = (category: string, franchise: boolean) => `${category}|${franchise ? 1 : 0}`
 
   return {
+    city,
+    cityName: raw.city,
     modelVersion: raw.modelVersion,
     categories: raw.categories,
-    dongs: raw.dongs,
-    gus: [...new Set(raw.dongs.map((d) => d.gu))].sort((a, b) => a.localeCompare(b, 'ko')),
-    get: (category, dong, franchise) => byKey.get(key(category, dong, franchise)),
+    dongs,
+    gus: [...new Set(dongs.map((d) => d.gu))].sort((a, b) => a.localeCompare(b, 'ko')),
+    dong: (id) => byId.get(id),
+    get: (category, dongId, franchise) => byKey.get(key(category, dongId, franchise)),
     ranked: (category, franchise) => groups.get(group(category, franchise)) ?? [],
     average: (category, franchise) => averages.get(group(category, franchise)) ?? 0,
   }

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { loadDongPaths, type DongPath, type DongPaths } from '../lib/dongPaths'
-import { SCORE_STEPS, scoreColor } from '../lib/simulator'
+import { loadDongPaths, pathId, type DongPath, type DongPaths } from '../lib/dongPaths'
+import { SCORE_STEPS, scoreColor, type City } from '../lib/simulator'
 
 // 행정동 경계를 직접 그린 SVG 지도. 배경 타일 없이 동 경계만 그리고, 동 안을 점수 색으로 칠한다.
 // 드래그 = 이동, 휠·버튼 = 확대·축소(커서 기준). 확대하면 동 이름이 나온다.
@@ -10,10 +10,10 @@ const LABEL_K = 3 // 이 배율부터 동 이름을 보인다 (구를 고르면 
 const FOCUS_K = 5
 const FIT_MARGIN = 0.88 // 맞출 때 가장자리 여백
 const EMPTY_FILL = 'url(#score-empty)'
-const ZOOM_BUTTONS = [
+const zoomButtons = (cityName: string) => [
   { label: '지도 확대', text: '+', factor: 1.6 },
   { label: '지도 축소', text: '−', factor: 1 / 1.6 },
-  { label: '부산 전체 보기', text: '⤢', factor: 0 }, // 0 = 처음 배율로
+  { label: `${cityName} 전체 보기`, text: '⤢', factor: 0 }, // 0 = 처음 배율로
 ]
 
 interface View {
@@ -22,20 +22,23 @@ interface View {
   y: number
 }
 
+// 동은 "구 동" id 로 가리킨다 (같은 동 이름이 여러 구에 있음, lib/dongPaths.ts pathId)
 interface Props {
-  scores: Map<string, number> // 동 이름 → 점수. 없는 동은 '자료 부족' 빗금
+  city: City
+  cityName: string
+  scores: Map<string, number> // 동 id → 점수. 없는 동은 '자료 부족' 빗금
   title: string // 범례 제목 (예: "카페 · 개인 가게 점수")
   gu: string | null
-  selected: string | null
-  onSelect: (name: string) => void
-  focus: { name: string; id: number } | null // 바뀔 때마다 그 동으로 옮긴다
+  selected: string | null // 동 id
+  onSelect: (id: string) => void
+  focus: { dong: string; seq: number } | null // 바뀔 때마다 그 동으로 옮긴다
   className?: string
 }
 
-export default function ScoreMap({ scores, title, gu, selected, onSelect, focus, className = '' }: Props) {
+export default function ScoreMap({ city, cityName, scores, title, gu, selected, onSelect, focus, className = '' }: Props) {
   const [paths, setPaths] = useState<DongPaths | null>(null)
   const [error, setError] = useState('')
-  const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null)
+  const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null)
   const [showLabels, setShowLabels] = useState(false)
 
   const boxRef = useRef<HTMLDivElement>(null)
@@ -46,13 +49,13 @@ export default function ScoreMap({ scores, title, gu, selected, onSelect, focus,
 
   useEffect(() => {
     let cancelled = false
-    loadDongPaths()
+    loadDongPaths(city)
       .then((p) => !cancelled && setPaths(p))
       .catch((err: unknown) => !cancelled && setError(err instanceof Error ? err.message : '동 경계를 불러오지 못했습니다.'))
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [city])
 
   /** 화면 1px 이 viewBox 몇 단위인지 (확대 전 기준) */
   const unitsPerPx = useCallback(() => {
@@ -89,7 +92,7 @@ export default function ScoreMap({ scores, title, gu, selected, onSelect, focus,
     [paths, apply],
   )
 
-  // 구를 고르면 그 구가, 아니면 부산 전체가 꽉 차게
+  // 구를 고르면 그 구가, 아니면 도시 전체가 꽉 차게
   useEffect(() => {
     const g = gRef.current
     if (!paths || !g) return
@@ -108,7 +111,7 @@ export default function ScoreMap({ scores, title, gu, selected, onSelect, focus,
   // 목록·순위에서 고른 동으로 옮긴다 (구 맞춤보다 뒤에 둬서 이긴다)
   useEffect(() => {
     if (!paths || !focus) return
-    const dong = paths.dongs.find((d) => d.name === focus.name)
+    const dong = paths.dongs.find((d) => pathId(d) === focus.dong)
     if (!dong) return
     const [vx, vy, vw, vh] = paths.viewBox
     const k = Math.max(view.current.k, FOCUS_K)
@@ -159,7 +162,7 @@ export default function ScoreMap({ scores, title, gu, selected, onSelect, focus,
   function onPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
     const box = boxRef.current!.getBoundingClientRect()
     const target = (e.target as Element).closest<SVGPathElement>('path.dong-shape')
-    setHover(target ? { name: target.dataset.name!, x: e.clientX - box.left, y: e.clientY - box.top } : null)
+    setHover(target ? { id: target.dataset.id!, x: e.clientX - box.left, y: e.clientY - box.top } : null)
 
     const d = drag.current
     if (!d || d.id !== e.pointerId) return
@@ -182,7 +185,7 @@ export default function ScoreMap({ scores, title, gu, selected, onSelect, focus,
     if (!d || d.moved > 4) return
     // 끌지 않고 눌렀으면 동 선택
     const target = (e.target as Element).closest<SVGPathElement>('path.dong-shape')
-    if (target) onSelect(target.dataset.name!)
+    if (target) onSelect(target.dataset.id!)
   }
 
   function zoomButton(factor: number) {
@@ -196,11 +199,12 @@ export default function ScoreMap({ scores, title, gu, selected, onSelect, focus,
     apply(true)
   }
 
-  const hoverScore = hover ? scores.get(hover.name) : undefined
-  const selectedPath = paths?.dongs.find((d) => d.name === selected)
+  const hoverScore = hover ? scores.get(hover.id) : undefined
+  const hoverPath = hover ? paths?.dongs.find((d) => pathId(d) === hover.id) : undefined
+  const selectedPath = paths?.dongs.find((d) => pathId(d) === selected)
 
   return (
-    <section ref={boxRef} className={`score-map panel relative overflow-hidden ${className}`} aria-label={`부산 행정동별 ${title} 지도`}>
+    <section ref={boxRef} className={`score-map panel relative overflow-hidden ${className}`} aria-label={`${cityName} 행정동별 ${title} 지도`}>
       {paths && (
         <svg
           ref={svgRef}
@@ -229,14 +233,16 @@ export default function ScoreMap({ scores, title, gu, selected, onSelect, focus,
         </svg>
       )}
 
-      {hover && (
+      {hover && hoverPath && (
         <div className="score-map-tip" style={{ left: hover.x, top: hover.y }} role="status">
-          <b>{hover.name}</b> {hoverScore === undefined ? '자료 부족' : `${hoverScore.toFixed(1)}점`}
+          <b>{hoverPath.name}</b> <span className="opacity-70">{hoverPath.gu}</span>{' '}
+          {hoverScore === undefined ? '자료 부족' : `${hoverScore.toFixed(1)}점`}
+          {hoverPath.note && <span className="opacity-70"> · {hoverPath.note}</span>}
         </div>
       )}
 
       <div className="absolute top-5 right-5 z-10 flex flex-col overflow-hidden rounded-full border border-line bg-garden-cream/90 shadow-[0_8px_24px_-12px_rgba(14,52,41,.35)] backdrop-blur-md">
-        {ZOOM_BUTTONS.map((b) => (
+        {zoomButtons(cityName).map((b) => (
           <button
             key={b.label}
             type="button"
@@ -285,14 +291,15 @@ const Shapes = memo(function Shapes({ dongs, scores, gu }: { dongs: DongPath[]; 
   return (
     <>
       {dongs.map((d) => {
-        const score = scores.get(d.name)
+        const id = pathId(d)
+        const score = scores.get(id)
         return (
           <path
             key={d.code}
             d={d.d}
             className={`dong-shape ${gu && d.gu !== gu ? 'is-dim' : ''}`}
             fill={score === undefined ? EMPTY_FILL : scoreColor(score)}
-            data-name={d.name}
+            data-id={id}
             data-gu={d.gu}
           />
         )
@@ -307,7 +314,7 @@ const Labels = memo(function Labels({ dongs, gu, selected }: { dongs: DongPath[]
       {dongs
         .filter((d) => !gu || d.gu === gu)
         .map((d) => (
-          <text key={d.code} x={d.label[0]} y={d.label[1]} textAnchor="middle" dominantBaseline="middle" className={d.name === selected ? 'is-selected' : ''}>
+          <text key={d.code} x={d.label[0]} y={d.label[1]} textAnchor="middle" dominantBaseline="middle" className={pathId(d) === selected ? 'is-selected' : ''}>
             {d.name}
           </text>
         ))}
