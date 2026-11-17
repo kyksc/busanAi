@@ -10,6 +10,7 @@ import llm  # noqa: E402
 
 SAMPLE_SCORES = Path(__file__).resolve().parent / "fixtures" / "area_scores_sample.json"
 SAMPLE_ALIAS_SCORES = Path(__file__).resolve().parent / "fixtures" / "alias_scores_sample.json"  # 해리단길 카페만
+SAMPLE_SEOUL_SCORES = Path(__file__).resolve().parent / "fixtures" / "seoul_scores_sample.json"  # 신사동·역삼동·중앙동 카페
 
 
 class Slow:
@@ -68,6 +69,7 @@ def api(monkeypatch):
     import predictor
 
     monkeypatch.setattr(predictor, "AREA_SCORES_PATH", SAMPLE_SCORES)
+    monkeypatch.setattr(predictor, "SEOUL_SCORES_PATH", SAMPLE_SEOUL_SCORES)  # 동 조회표는 실제 data/seoul_dongs.json
     monkeypatch.setattr(predictor, "ALIAS_SCORES_PATH", SAMPLE_ALIAS_SCORES)  # 구역 모양·자리 수는 실제 alias_areas.geojson
     monkeypatch.setattr(auth, "SUPABASE_URL", None)
     with TestClient(main.app) as client:

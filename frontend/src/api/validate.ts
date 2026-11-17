@@ -64,6 +64,7 @@ export function parsePrediction(v: unknown, path = 'prediction'): PredictRespons
   return {
     dong: str(v, 'dong', path),
     category: str(v, 'category', path),
+    ...(v.city === '부산' || v.city === '서울' ? { city: v.city } : {}), // 선택 필드 (없으면 부산)
     score: num(v, 'score', path),
     diffFromAvg: num(v, 'diffFromAvg', path),
     positives: factors(v, 'positives', path),

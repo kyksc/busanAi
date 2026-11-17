@@ -110,7 +110,7 @@ def format_history(history: list[ChatMessage]):
 def analyze_user_input(user_message: str, history: list[ChatMessage] | None = None):
     """성공하면 AnalyzedInput, 재시도까지 모두 실패하면 None 을 반환한다."""
     prompt = f"""
-    당신은 부산 상권 분석 AI 'bizu'의 입력 분석기입니다.
+    당신은 부산·서울 상권 분석 AI 'bizu'의 입력 분석기입니다.
     이전 대화와 현재 사용자 메시지를 분석하여 intent, dongs, category, franchise, mentions_brand 를 추출하세요.
 
     [intent 분류 기준]
@@ -123,9 +123,12 @@ def analyze_user_input(user_message: str, history: list[ChatMessage] | None = No
     - chitchat: 잡담, 인사, 의미 없는 말, 상권과 무관한 질문
 
     [슬롯 추출 기준]
-    - dongs: 사용자가 말한 부산 동네 이름 목록 (예: ["전포동"], ["서면", "해운대"]). 말한 그대로 추출.
+    - dongs: 사용자가 말한 동네 이름 목록 (부산·서울, 예: ["전포동"], ["서면", "해운대"], ["역삼동"]). 말한 그대로 추출.
       해리단길·망미단길·광안리·센텀·경성대 같은 거리·상권 별칭도 동네로 보고 그대로 넣으세요 (예: ["해리단길"]).
-      구 이름을 함께 말했으면 "해운대구 우동" 처럼 붙여서 하나로. 없으면 []
+      도시·구 이름을 함께 말했으면 붙여서 하나로 (예: "해운대구 우동", "서울 신사동", "서울 강남구 신사동", "부산 중앙동").
+      도시('서울'·'부산')를 한 번만 말하고 동네를 여러 곳 말했으면 각 동네에 그 도시만 붙이세요 (예: "서울 역삼동이랑 논현동" → ["서울 역삼동", "서울 논현동"]).
+      구 이름은 그 동네 바로 앞에 말한 경우에만 붙이고, 다른 동네의 구를 옮겨 붙이지 마세요
+      (예: "북구 화명동, 만덕동" → ["북구 화명동", "만덕동"]). 말하지 않은 도시·구를 지어내 붙이지 마세요. 없으면 []
     - category: 업종 이름 (예: 카페, 치킨, 미용실, 편의점). 말한 그대로 추출. 없으면 null
     - franchise: 프랜차이즈·가맹점으로 열 계획이라고 말했으면 true, 아니면 false
     - mentions_brand: 특정 브랜드·프랜차이즈 상호(예: 스타벅스, BBQ, CU)를 언급했으면 true
@@ -172,14 +175,16 @@ def numbers_grounded(reply: str, tool_result: dict):
     return all(float(n) in allowed for n in NUMBER_RE.findall(reply.replace(",", "")))
 
 def dongs_covered(reply: str, tool_result: dict):
-    """점수가 있는 동, 데이터 부족 동을 답변이 하나도 빼지 않고 말했는지 검사한다 ('대연동' → 소속 행정동 전부)."""
+    """점수가 있는 동, 데이터 부족 동을 답변이 하나도 빼지 않고 말했는지 검사한다 ('대연동' → 소속 행정동 전부).
+    서울 동 '서울 강남구 역삼1동' 은 '강남구 역삼1동' 으로 줄여 말해도 된다 (구까지는 있어야 신사동처럼 겹치는 이름이 구분된다)."""
     names = [p["dong"] for p in tool_result.get("predictions", [])] + list(tool_result.get("noData", []))
-    return all(name in reply for name in names)
+    return all(name in reply or name.removeprefix("서울 ") in reply for name in names)
 
 def _for_llm(prediction: dict):
     # LLM 에는 점수와 요인 문장만 준다. value(SHAP 값)는 숫자 근거로 오해를 부르므로 뺀다
     return {
         "dong": prediction["dong"],
+        "city": prediction.get("city", "부산"),
         "category": prediction["category"],
         "score": prediction["score"],
         "diffFromAvg": prediction["diffFromAvg"],
@@ -192,6 +197,10 @@ MANY_DONGS_RULES = """
     - 동이 여러 곳이면 문장 수 제한 없이, predictions 의 동을 하나도 빼지 말고 전부 이름과 점수로 말하세요. 한 줄에 한 동씩 나열해도 됩니다.
     - noData 의 동도 빼지 말고 "데이터 부족(자리 5곳 미만)"이라고 말하세요.
     - 점수 평균·합계처럼 [분석 결과]에 없는 숫자를 새로 계산하지 마세요."""
+# 부산 동과 서울 동이 같이 있을 때만 붙이는 규칙 (점수가 도시마다 따로 매긴 순위)
+MIXED_CITY_RULES = """
+    - 부산과 서울 동이 같이 있습니다. score 는 도시 안에서 매긴 순위라 부산 점수와 서울 점수를 서로 비교하거나 점수 차를 말하지 마세요.
+      도시별로 나눠서 말하고, 같은 도시 안에서만 어디가 나은지 비교하세요."""
 
 def generate_answer(user_message: str, predictions: list[dict], franchise: bool = False, no_data: list[str] | None = None):
     """자연어 답변. 모델이 없거나, 실패하거나, 근거 없는 숫자를 말하거나, 동을 빠뜨리면 None → 호출부에서 템플릿 사용.
@@ -202,17 +211,20 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
     if no_data:
         tool_result["noData"] = list(no_data)
     many = len(predictions) + len(no_data or []) > 1
+    mixed = len({p.get("city", "부산") for p in predictions}) > 1
     prompt = f"""
-    당신은 부산 상권 분석 AI 'bizu'입니다. 아래 [분석 결과] JSON 만 근거로 사용자 질문에 답하세요.
+    당신은 부산·서울 상권 분석 AI 'bizu'입니다. 아래 [분석 결과] JSON 만 근거로 사용자 질문에 답하세요.
 
     [분석 결과 읽는 법]
-    - score: 같은 업종·같은 프랜차이즈 설정의 부산 동네끼리 비교한 상대 순위 (0~100, 높을수록 1년 안 폐업 위험이 낮은 편)
-    - diffFromAvg: 같은 업종 동네 평균 점수와의 차이
+    - dong: 행정동 이름. 서울 동은 "서울 강남구 신사동" 처럼 도시·구가 붙어 있으니 그대로(또는 "강남구 신사동") 쓰세요
+    - city: 그 동이 있는 도시 (부산 / 서울)
+    - score: 같은 도시·같은 업종·같은 프랜차이즈 설정의 동네끼리 비교한 상대 순위 (0~100, 높을수록 1년 안 폐업 위험이 낮은 편)
+    - diffFromAvg: 같은 도시·같은 업종 동네 평균 점수와의 차이
     - positives: 점수를 올린 요인, negatives: 점수를 내린 요인 (모델이 만든 문장)
     - noData: 그 업종 가게 자리가 5곳 미만이라 점수가 없는 동 (있을 때만)
 
     [규칙]
-    - 한국어로 3~5문장, 친절하고 간결하게. 인사말·자기소개 없이 바로 결과부터 말하세요.{MANY_DONGS_RULES if many else ""}
+    - 한국어로 3~5문장, 친절하고 간결하게. 인사말·자기소개 없이 바로 결과부터 말하세요.{MANY_DONGS_RULES if many else ""}{MIXED_CITY_RULES if mixed else ""}
     - [분석 결과]에 없는 숫자(점포 수, 거리, 매출, 비율, 확률 등)는 절대 말하지 마세요.
     - score 를 확률·성공률·생존율(%)로 바꿔 말하지 마세요. "점"으로만 말하세요.
     - 요인은 인과가 아니라 통계적 경향입니다. "~하면 안전하다", "~를 바꾸면 위험이 줄어든다" 처럼 단정하지 마세요.

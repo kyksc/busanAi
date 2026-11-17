@@ -9,11 +9,14 @@ export interface ShapFactor {
 }
 
 /** POST /predict 응답 (F1 + F2) */
+export type City = '부산' | '서울'
+
 export interface PredictResponse {
-  dong: string
+  dong: string // 부산 '전포1동' / 서울 '서울 강남구 신사동' (서울은 같은 동 이름이 여러 구에 있어 도시·구를 붙인다)
   category: string
+  city?: City // 그 동이 있는 도시. 점수는 도시 안 순위라 부산·서울 점수끼리는 비교할 수 없다
   score: number // 0~100
-  diffFromAvg: number // 업종 평균 대비 점수 차
+  diffFromAvg: number // 같은 도시·업종 평균 대비 점수 차
   positives: ShapFactor[] // 최대 3개
   negatives: ShapFactor[] // 최대 3개
   /** 별칭('해리단길', '남포')으로 물었을 때만: 지도를 맞출 범위. 고리 목록, 각 고리는 [위도, 경도] 목록.
@@ -42,9 +45,11 @@ export interface ChatResponse {
 
 /** POST /explain 요청 — 조건 분석 페이지에서 고른 조건. category 는 점수표 업종명 그대로 (38개 모두 가능) */
 export interface ExplainRequest {
-  dong: string // 행정동 (예: 전포1동)
+  dong: string // 행정동 (예: 전포1동, 신사동)
   category: string
   franchise: boolean
+  city?: City // 서울 동이면 '서울' (없으면 부산·서울 중 이름으로 찾고, 겹치면 422)
+  gu?: string // 서울은 같은 동 이름이 여러 구에 있어 (신사동: 강남구·관악구) 구를 같이 보낸다
 }
 
 /** POST /explain 응답. prediction 은 /predict·채팅과 같은 점수, reply 는 AI 설명 (10~20초 걸릴 수 있음) */

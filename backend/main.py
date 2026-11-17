@@ -9,14 +9,17 @@ from pydantic import BaseModel
 import auth
 import llm
 from llm import ChatMessage
-from normalize import SUPPORTED_CATEGORIES, label_dongs, normalize_category, resolve_dong
+from normalize import GU_CITIES, PLACES, SUPPORTED_CATEGORIES, label_dongs, normalize_category, resolve_dong
 import predictor
 from predictor import (COMMON_SENSE_DIRECTION, factor_level, load_area_scores,  # noqa: F401 (테스트에서 main.* 로 씀)
                        predict_survival, reads_against_common_sense)
 
 MAX_COMPARE_DONGS = 3  # 사용자가 직접 나열한 동네는 3곳까지 ('대연동' 처럼 법정동을 펼친 행정동 수는 세지 않는다)
 
-GREETING = "안녕하세요! 저는 부산 상권 분석 AI 'bizu'입니다. 분석하고 싶은 동네와 업종을 말씀해주세요! 😊\n(예: 서면 치킨집 어때?)"
+GREETING = ("안녕하세요! 저는 부산·서울 상권 분석 AI 'bizu'입니다. 분석하고 싶은 동네와 업종을 말씀해주세요! 😊\n"
+            "(예: 서면 치킨집 어때?, 서울 역삼동 카페)")
+# 점수는 도시마다 따로 매긴 순위라 부산 점수와 서울 점수는 직접 비교할 수 없다 (두 도시 동이 같이 나올 때 붙인다)
+MIXED_CITY_NOTICE = "점수는 같은 도시 안에서 동끼리 비교한 순위라, 부산 점수와 서울 점수는 서로 직접 비교할 수 없어요."
 # PRD 9장 브랜드 문구. LLM 이 아니라 서버가 고정 문구로 붙인다 (면책 문구는 프론트 결과 화면에 있음)
 BRAND_NOTICE = (
     "개별 브랜드(특정 프랜차이즈 상호)별 차이는 예측하지 않아요. "
@@ -53,10 +56,11 @@ class ShapFactor(BaseModel):
     value: float
 
 class PredictResponse(BaseModel):
-    dong: str
+    dong: str           # 부산 '전포1동' / 서울 '서울 강남구 신사동' (서울은 같은 이름이 여러 구에 있어 도시·구를 붙인다)
     category: str
-    score: float        # 업종 안 동 백분위 0~100 (model/area_scores.json)
-    diffFromAvg: float   # 같은 업종 동 평균 점수 대비 차
+    city: str | None = None  # '부산' / '서울'. 프론트 지도·표시용 (점수표가 없을 때 더미 점수는 없음)
+    score: float        # 같은 도시·업종 안 동 백분위 0~100 (model/area_scores.json, 서울은 t_bc3h_seoul/seoul)
+    diffFromAvg: float   # 같은 도시·업종 동 평균 점수 대비 차
     positives: list[ShapFactor]
     negatives: list[ShapFactor]
     # 별칭으로 물었을 때만: 지도를 맞출 범위 [[ [위도, 경도], ... ], ...] (골목 구역 또는 연결된 행정동 경계). 일반 동 검색은 없음
@@ -66,6 +70,14 @@ class PredictRequest(BaseModel):
     dong: str
     category: str
     franchise: bool = False  # PRD F1: 프랜차이즈 여부 (기본 개인 가게)
+    # 조건 분석 페이지처럼 도시·구를 이미 아는 경우. 서울은 같은 동 이름이 여러 구에 있어 (신사동) 구까지 주면 되묻지 않는다.
+    # dong 에 '서울 강남구 신사동' 처럼 붙여 보내도 같다
+    city: Literal["부산", "서울"] | None = None
+    gu: str | None = None
+
+    def place_query(self):
+        prefix = [w for w in (self.city, self.gu) if w and w not in self.dong.split()]
+        return " ".join([*prefix, self.dong])
 
 class ExplainResponse(BaseModel):
     prediction: PredictResponse  # /predict 와 같은 점수·요인
@@ -89,12 +101,21 @@ def dong_question(result):
     """동 확정에 실패했을 때 되묻는 문구. 확정됐으면 None.
     legal_group('대연동')은 /chat 에서는 전부 분석하지만, 동 하나만 돌려주는 /predict 에서는 되묻는다."""
     if result.status in ("ambiguous", "legal_group"):
-        spread = "에 걸쳐 있어요" if result.alias else "(으)로 나뉘어 있어요"
-        return f"'{result.query}'은(는) {', '.join(label_dongs(result.candidates))}{spread}. 어느 동을 분석해드릴까요?"
+        labels = ", ".join(label_dongs(result.candidates))
+        if result.alias:
+            return f"'{result.query}'은(는) {labels}에 걸쳐 있어요. 어느 동을 분석해드릴까요?"
+        if result.status == "ambiguous":  # 구·도시가 다른 같은 이름 ('신사동', '중앙동', '송정동')
+            return f"'{result.query}'은(는) 여러 곳에 있어요: {labels}. 어느 동을 분석해드릴까요?"
+        return f"'{result.query}'은(는) {labels}(으)로 나뉘어 있어요. 어느 동을 분석해드릴까요?"
     if result.status == "district":
-        return f"'{result.query}'({result.gu})에는 여러 동이 있어요. 분석할 동 이름으로 알려주세요! (예: {', '.join(result.candidates[:3])})"
+        if result.city is None and result.gu:  # '중구' 처럼 두 도시에 다 있는 구
+            cities = "·".join(sorted(GU_CITIES[result.gu]))
+            return f"'{result.query}'은(는) {cities}에 모두 있어요. 도시와 동 이름으로 알려주세요! (예: 부산 {result.gu} ○○동, 서울 {result.gu} ○○동)"
+        examples = ", ".join(PLACES[p]["name"] for p in result.candidates[:3])  # 도시·구는 이미 말했으니 동 이름만
+        where = f"'{result.query}'({result.area_label})" if result.area_label not in result.query else f"'{result.query}'"
+        return f"{where}에는 여러 동이 있어요. 분석할 동 이름으로 알려주세요! (예: {examples})"
     if result.status == "not_found":
-        return f"부산에서 '{result.query}' 동을 찾지 못했어요. 현재는 부산 지역만 분석할 수 있어요. 동 이름을 다시 확인해주세요."
+        return f"'{result.query}' 동을 찾지 못했어요. 현재는 부산과 서울 지역만 분석할 수 있어요. 동 이름을 다시 확인해주세요."
     return None
 
 SIMILAR_GAP = 5  # 구역 점수와 동 점수 차이가 이보다 작으면 '비슷' 으로 보고 이유를 붙이지 않는다
@@ -156,6 +177,13 @@ def template_answer(predictions: list[dict], no_data: list[str] = ()):
         diff = p["diffFromAvg"]
         vs = "와 비슷합니다" if abs(diff) < 1 else f"보다 {abs(diff)}점 {'높습니다' if diff > 0 else '낮습니다'}"
         return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}.{missing}"
+    cities = list(dict.fromkeys(p.get("city", "부산") for p in predictions))
+    if len(cities) > 1:  # 부산·서울이 섞이면 도시별로 따로 순위 (도시끼리는 비교할 수 없는 점수)
+        parts = []
+        for city in cities:
+            ranked = sorted((p for p in predictions if p.get("city", "부산") == city), key=lambda p: -p["score"])
+            parts.append(f"{city} " + ", ".join(f"{p['dong']} {p['score']}점" for p in ranked))
+        return f"{predictions[0]['category']} 점수 (도시마다 따로 매긴 순위): {' / '.join(parts)}.{missing}"
     ranked = sorted(predictions, key=lambda p: -p["score"])
     scores = ", ".join(f"{p['dong']} {p['score']}점" for p in ranked)
     return f"{ranked[0]['category']} 기준 비교 결과: {scores}. {ranked[0]['dong']}의 점수가 가장 높습니다.{missing}"
@@ -169,6 +197,7 @@ def health():
         "status": "ok",
         "llm": llm.is_ready(),
         "scores": predictor.model_version,  # None 이면 점수표 없음 → 더미 점수
+        "seoul": predictor.seoul_loaded,     # 서울 점수표를 읽었는지 (False 면 서울 동은 데이터 부족으로 답함)
         "auth": auth.is_enabled(),           # False 면 로그인 없이 누구나 호출 가능 (로컬 개발용)
     }
 
@@ -180,7 +209,7 @@ def checked_prediction(request: PredictRequest, categories=SUPPORTED_CATEGORIES)
         detail = (unsupported_category_reply(request.category) if categories is SUPPORTED_CATEGORIES
                   else f"'{request.category}'은(는) 점수표에 없는 업종이에요.")
         raise HTTPException(status_code=422, detail=detail)
-    result = resolve_dong(request.dong)
+    result = resolve_dong(request.place_query())
     area = predictor.alias_area(result.alias_key) if result else None
     if area and (prediction := predictor.predict_alias(area, category, request.franchise)):
         return {**prediction, "outline": predictor.area_outline(area)}  # '해리단길' → 해리단길 구역 점수 (자리가 적으면 아래 동 기준)
@@ -317,6 +346,8 @@ def chat_with_ai(request: ChatRequest):
 
     answer = (llm.generate_answer(request.message, predictions, analyzed.franchise, no_data)
               or template_answer(predictions, no_data))
+    if len({p.get("city", "부산") for p in predictions}) > 1:
+        notes.append(MIXED_CITY_NOTICE)
     if analyzed.mentions_brand:
         notes.append(BRAND_NOTICE)
     reply = "\n\n".join([*groups, answer, *notes])

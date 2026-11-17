@@ -2,7 +2,7 @@ import pytest
 import llm
 from llm import AnalyzedInput
 
-PREDICT_KEYS = {"dong", "category", "score", "diffFromAvg", "positives", "negatives"}
+PREDICT_KEYS = {"dong", "category", "city", "score", "diffFromAvg", "positives", "negatives"}
 
 
 def chat(api, message, history=None):
@@ -332,7 +332,7 @@ def test_alias_area_with_few_sites_still_maps_the_area(api, gemini, monkeypatch)
     import predictor
     monkeypatch.setitem(predictor.area_scores, ("영선2동", "편의점", False),
                         {"score": 40.0, "positive_factors": ["영도구 지역"], "negative_factors": []})
-    monkeypatch.setitem(predictor.category_average, ("편의점", False), 50.0)
+    monkeypatch.setitem(predictor.category_average, ("부산", "편의점", False), 50.0)
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["흰여울마을"], category="편의점"), *GEMINI_DOWN]
     body = chat(api, "흰여울마을 편의점").json()
     assert body["reply"].startswith("'흰여울마을' 구역 안 편의점 자리는 1곳뿐이라 표본이 적어 영선2동 점수로 답합니다.")
@@ -401,8 +401,8 @@ def test_district_asks_back(api, gemini):
 
 
 def test_outside_busan(api, gemini):
-    gemini.responses = [AnalyzedInput(intent="predict", dongs=["강남역"], category="카페")]
-    assert "부산에서" in chat(api, "강남역 카페").json()["reply"]
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["판교"], category="카페")]
+    assert "부산과 서울 지역만" in chat(api, "판교 카페").json()["reply"]
 
 
 def test_unsupported_category(api, gemini):
@@ -536,3 +536,77 @@ def test_health(api):
     body = api.get("/health").json()
     assert body["status"] == "ok"
     assert body["scores"] == "v3-test"
+
+
+# ---------- 서울 (점수표 tests/fixtures/seoul_scores_sample.json) ----------
+
+GEMINI_DOWN_ALL = [RuntimeError("main down")] * 3 + [RuntimeError("lite down")] * 3
+
+
+def test_seoul_dong_with_district(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["서울 강남구 신사동"], category="카페"), *GEMINI_DOWN_ALL]
+    body = chat(api, "서울 강남구 신사동 카페 어때?").json()
+    p = body["prediction"]
+    assert (p["dong"], p["city"], p["score"]) == ("서울 강남구 신사동", "서울", 70.0)
+    assert p["diffFromAvg"] == 20.0  # 서울 카페(개인) 평균 50 = (70 + 30 + 55.5 + 44.4) / 4 → 49.975, 부산 점수와 섞지 않는다
+    assert body["reply"].startswith("서울 강남구 신사동 카페의 점수는 70.0점")
+
+
+def test_seoul_same_name_in_two_districts_asks_back(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["신사동"], category="카페")]
+    body = chat(api, "신사동 카페").json()
+    assert "서울 강남구 신사동" in body["reply"] and "서울 관악구 신사동" in body["reply"]
+    assert "prediction" not in body
+    assert len(gemini.calls) == 1
+
+
+def test_busan_and_seoul_same_name_asks_city(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["중앙동"], category="카페")]
+    reply = chat(api, "중앙동 카페").json()["reply"]
+    assert "부산 중구 중앙동" in reply and "서울 관악구 중앙동" in reply
+
+
+def test_seoul_legal_dong_expands(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["역삼동"], category="카페"), *GEMINI_DOWN_ALL]
+    body = chat(api, "역삼동 카페").json()
+    assert [p["dong"] for p in body["comparison"]] == ["서울 강남구 역삼1동"]
+    assert body["noDataDongs"] == ["서울 강남구 역삼2동"]
+
+
+def test_busan_and_seoul_compare_is_split_by_city(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["전포1동", "서울 강남구 신사동"], category="카페"), *GEMINI_DOWN_ALL]
+    body = chat(api, "전포1동이랑 서울 강남구 신사동 카페 비교").json()
+    assert {p["city"] for p in body["comparison"]} == {"부산", "서울"}
+    assert "도시마다 따로 매긴 순위" in body["reply"] and "가장 높습니다" not in body["reply"]
+    assert "직접 비교할 수 없어요" in body["reply"]
+
+
+def test_mixed_city_answer_prompt_forbids_cross_city_compare(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["전포1동", "서울 강남구 신사동"], category="카페"),
+                        "부산 전포1동은 8.7점, 강남구 신사동은 70.0점이에요."]
+    body = chat(api, "전포1동이랑 서울 신사동 비교").json()
+    prompt = gemini.calls[1]["contents"]
+    assert "부산 점수와 서울 점수를 서로 비교하거나" in prompt
+    assert body["reply"].startswith("부산 전포1동은 8.7점")  # '강남구 신사동' 으로 줄여 말해도 빠진 동 아님
+
+
+def test_busan_answers_unchanged(api, gemini):
+    # 서울을 붙여도 부산 동 응답은 예전과 같다 (id·점수·평균)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), *GEMINI_DOWN_ALL]
+    p = chat(api, "전포1동 카페").json()["prediction"]
+    assert (p["dong"], p["city"], p["score"]) == ("전포1동", "부산", 8.7)
+
+
+def test_predict_and_explain_accept_city_and_district(api, gemini):
+    res = api.post("/predict", json={"dong": "신사동", "category": "카페", "city": "서울", "gu": "관악구"})
+    assert res.status_code == 200 and res.json()["dong"] == "서울 관악구 신사동" and res.json()["score"] == 30.0
+    assert api.post("/predict", json={"dong": "신사동", "category": "카페"}).status_code == 422  # 구가 없으면 되묻기
+    assert api.post("/predict", json={"dong": "서울 강남구 신사동", "category": "카페", "franchise": True}).json()["score"] == 60.0
+    gemini.responses = ["강남구 신사동 카페는 70.0점이에요."]
+    body = api.post("/explain", json={"dong": "신사동", "category": "카페", "city": "서울", "gu": "강남구"}).json()
+    assert body["prediction"]["city"] == "서울" and body["reply"] == "강남구 신사동 카페는 70.0점이에요."
+    assert api.post("/explain", json={"dong": "역삼2동", "category": "카페", "city": "서울", "gu": "강남구"}).status_code == 404
+
+
+def test_health_reports_seoul(api):
+    assert api.get("/health").json()["seoul"] is True

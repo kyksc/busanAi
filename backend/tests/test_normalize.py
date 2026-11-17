@@ -84,20 +84,26 @@ def test_every_alias_points_to_real_dongs_in_one_district():
 
 def test_resolve_ambiguous_across_districts():
     # 동명이동: 해운대구 행정동 송정동 / 강서구 법정동 송정동(행정동 녹산동) → 다른 동네라 되묻기
-    result = resolve_dong("송정동")
+    result = resolve_dong("부산 송정동")
     assert result.status == "ambiguous"
+    assert result.city == "부산"
     assert sorted(result.candidates) == ["녹산동", "송정동"]
     assert result.dongs == []
+    # 도시를 말하지 않으면 서울 성동구 송정동(행정동, 법정동 송정동은 용답동에도 걸침)까지 후보
+    result = resolve_dong("송정동")
+    assert result.status == "ambiguous" and result.city is None
+    assert "서울 성동구 송정동" in result.candidates and "송정동" in result.candidates
 
 
 def test_every_legal_dong_in_one_district_is_a_group():
     # busan_dongs.json 에서 여러 행정동으로 나뉜 법정동 56개 중 구가 하나인 55개는 전부 legal_group
+    # (서울에도 같은 이름이 있는 동(사직동 등)이 있어 '부산' 을 붙여 묻는다)
     from normalize import ADMIN_DONGS, LEGAL_DONGS
     split = {name: {a for e in entries for a in e["admin_dongs"]} for name, entries in LEGAL_DONGS.items()}
     split = {name: admins for name, admins in split.items() if len(admins) > 1}
     assert len(split) == 56
     for name, admins in split.items():
-        result = resolve_dong(name)
+        result = resolve_dong(f"부산 {name}")
         if len({ADMIN_DONGS[a]["gu"] for a in admins}) > 1:
             assert result.status == "ambiguous", name
         elif result.status == "ok":  # '초읍동' 처럼 행정동 이름과 같은 법정동은 그 행정동 하나
@@ -116,5 +122,68 @@ def test_resolve_district(query, gu):
 
 
 def test_resolve_not_found():
-    assert resolve_dong("강남역").status == "not_found"
+    assert resolve_dong("판교").status == "not_found"
     assert resolve_dong("") is None
+
+
+# ---------- 서울 (같은 동 이름이 서울 안 여러 구, 부산·서울 사이에도 있다) ----------
+
+@pytest.mark.parametrize("query, place", [
+    ("강남구 신사동", "서울 강남구 신사동"),
+    ("서울 강남구 신사동", "서울 강남구 신사동"),
+    ("서울특별시 관악구 신사동", "서울 관악구 신사동"),
+    ("관악 신사동", "서울 관악구 신사동"),          # 구 줄임말
+    ("역삼1동", "서울 강남구 역삼1동"),             # 서울에만 있는 행정동은 도시를 말하지 않아도 확정
+    ("명동", "서울 중구 명동"),
+    ("서울 중앙동", "서울 관악구 중앙동"),
+    ("부산 중앙동", "중앙동"),                      # 부산 동 id 는 예전처럼 이름 그대로
+    ("용두동", "서울 동대문구 용신동"),             # 법정동 용두동 → 행정동 용신동 (신설동·용두동을 합친 동)
+])
+def test_resolve_seoul_ok(query, place):
+    result = resolve_dong(query)
+    assert result.status == "ok", result
+    assert result.dong == place
+
+
+def test_resolve_seoul_legal_group():
+    result = resolve_dong("역삼동")
+    assert result.status == "legal_group" and result.city == "서울" and result.gu == "강남구"
+    assert result.dongs == ["서울 강남구 역삼1동", "서울 강남구 역삼2동"]
+
+
+@pytest.mark.parametrize("query, must_include, city", [
+    ("신사동", ["서울 강남구 신사동", "서울 관악구 신사동"], "서울"),   # 서울 안에서 구가 여러 개
+    ("서울 신사동", ["서울 강남구 신사동", "서울 관악구 신사동"], "서울"),
+    ("중앙동", ["중앙동", "서울 관악구 중앙동"], None),                # 부산 중구 / 서울 관악구 → 도시도 되묻기
+])
+def test_resolve_seoul_ambiguous(query, must_include, city):
+    result = resolve_dong(query)
+    assert result.status == "ambiguous"
+    assert result.city == city
+    assert set(must_include) <= set(result.candidates)
+
+
+def test_label_dongs_shows_city_when_cities_mix():
+    from normalize import label_dongs
+    assert label_dongs(["중앙동", "서울 관악구 중앙동"]) == ["부산 중구 중앙동", "서울 관악구 중앙동"]
+    assert label_dongs(["송정동", "녹산동"]) == ["해운대구 송정동", "강서구 녹산동"]  # 부산끼리는 예전처럼 구만
+
+
+def test_resolve_seoul_district():
+    assert resolve_dong("강남").gu == "강남구" and resolve_dong("강남").city == "서울"
+    both = resolve_dong("중구")  # 부산·서울에 다 있는 구
+    assert both.status == "district" and both.city is None
+    assert resolve_dong("서울").status == "district"
+    assert resolve_dong("서울 서면").status == "not_found"  # 부산 별칭은 서울로 묻지 않는다
+
+
+def test_every_seoul_score_dong_is_reachable():
+    # 서울 점수표의 (구, 행정동) 은 전부 '구 동' 으로 찾을 수 있어야 한다
+    import json
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[2] / "model" / "t_bc3h_seoul" / "seoul" / "area_scores.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))["rows"]
+    pairs = {(r["구"], r["행정동"]) for r in rows}
+    for gu, dong in pairs:
+        result = resolve_dong(f"서울 {gu} {dong}")
+        assert result.status == "ok" and result.dong == f"서울 {gu} {dong}", (gu, dong, result)

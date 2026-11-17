@@ -36,14 +36,48 @@ def normalize_category(category: str | None):
     return CATEGORY_SYNONYMS.get(category, category)  # 매핑에 없으면 원본 그대로 반환
 
 # ==========================================
-# 2. 동 이름 → 행정동 확정
+# 2. 동 이름 → 행정동 확정 (부산 + 서울)
 # ==========================================
-# scripts/build_dong_table.py 로 만든 조회표 (부산 16개 구·군, 행정동 206개)
+# 부산: scripts/build_dong_table.py 로 만든 조회표 (16개 구·군, 행정동 206개)
 DONG_TABLE_PATH = Path(__file__).resolve().parent / "data" / "busan_dongs.json"
 _table = json.loads(DONG_TABLE_PATH.read_text(encoding="utf-8"))
-ADMIN_DONGS: dict = _table["admin_dongs"]   # 행정동명 → {gu, lat, lng, stores}
-LEGAL_DONGS: dict = _table["legal_dongs"]   # 법정동명 → [{gu, admin_dongs}]
-DISTRICTS = sorted({v["gu"] for v in ADMIN_DONGS.values()})
+ADMIN_DONGS: dict = _table["admin_dongs"]   # 부산 행정동명 → {gu, lat, lng, stores}
+LEGAL_DONGS: dict = _table["legal_dongs"]   # 부산 법정동명 → [{gu, admin_dongs}]
+DISTRICTS = sorted({v["gu"] for v in ADMIN_DONGS.values()})  # 부산 구·군
+# 서울: scripts/build_seoul_dong_table.py 로 만든 조회표 (25개 구, 행정동 426개). 같은 행정동 이름이 여러 구에 있다 (신사동: 강남구·관악구)
+SEOUL_TABLE_PATH = Path(__file__).resolve().parent / "data" / "seoul_dongs.json"
+_seoul = json.loads(SEOUL_TABLE_PATH.read_text(encoding="utf-8"))
+
+# 행정동 id: 부산은 행정동 이름 그대로 ('전포1동', 예전과 같음), 서울은 '서울 강남구 신사동'.
+# 점수표 키(predictor)·응답의 dong·답변 문장에 이 id 를 그대로 쓴다 → 서울 동은 화면에서도 도시·구가 함께 보인다
+CITIES = ("부산", "서울")
+CITY_WORDS = {"부산": "부산", "부산시": "부산", "부산광역시": "부산", "서울": "서울", "서울시": "서울", "서울특별시": "서울"}
+
+def seoul_id(gu: str, dong: str):
+    return f"서울 {gu} {dong}"
+
+PLACES: dict = {}  # id → {city, gu, name, lat, lng, stores}
+for _name, _v in ADMIN_DONGS.items():
+    PLACES[_name] = {"city": "부산", "name": _name, **_v}
+for _v in _seoul["admin_dongs"]:
+    PLACES[seoul_id(_v["gu"], _v["dong"])] = {"city": "서울", "name": _v["dong"], "gu": _v["gu"],
+                                              "lat": _v.get("lat"), "lng": _v.get("lng"), "stores": _v["stores"]}
+NAME_INDEX: dict = {}  # 행정동 이름 → [id] (두 도시·여러 구)
+for _id, _v in PLACES.items():
+    NAME_INDEX.setdefault(_v["name"], []).append(_id)
+LEGAL_INDEX: dict = {}  # 법정동 이름 → [(city, gu, [id])]
+for _name, _entries in LEGAL_DONGS.items():
+    for _e in _entries:
+        LEGAL_INDEX.setdefault(_name, []).append(("부산", _e["gu"], list(_e["admin_dongs"])))
+for _name, _entries in _seoul["legal_dongs"].items():
+    for _e in _entries:
+        LEGAL_INDEX.setdefault(_name, []).append(("서울", _e["gu"], [seoul_id(_e["gu"], d) for d in _e["admin_dongs"]]))
+GU_CITIES: dict = {}  # 구 이름 → 그 구가 있는 도시들 ('중구' → 부산·서울)
+for _v in PLACES.values():
+    GU_CITIES.setdefault(_v["gu"], set()).add(_v["city"])
+
+def city_of(place: str):
+    return PLACES[place]["city"] if place in PLACES else ("서울" if place.startswith("서울 ") else "부산")
 
 # 사용자가 흔히 부르는 지명·거리 별칭 → 그 지역이 실제로 걸친 행정동 전부 (구·군 단위 지명은 여기 넣지 않는다)
 # 공식 경계가 없는 이름이라 출처(부산시·구청·비짓부산·언론)가 말하는 도로·랜드마크 좌표를
@@ -104,75 +138,98 @@ DONG_ALIASES = {
 _unknown = sorted({d for dongs in DONG_ALIASES.values() for d in dongs} - set(ADMIN_DONGS))
 assert not _unknown, f"DONG_ALIASES 에 없는 행정동: {_unknown}"
 
-# '해운대' → '해운대구' 처럼 구·군의 줄임말. '중', '서' 처럼 한 글자는 오인식이 많아 제외
-DISTRICT_SHORT_NAMES = {gu[:-1]: gu for gu in DISTRICTS if len(gu) > 2}
+# '해운대' → '해운대구', '강남' → '강남구' 처럼 구·군의 줄임말 (두 도시). '중', '서' 처럼 한 글자는 오인식이 많아 제외
+DISTRICT_SHORT_NAMES = {gu[:-1]: gu for gu in GU_CITIES if len(gu) > 2}
 
 @dataclass
 class DongResult:
-    # ok: 행정동 하나로 확정 / legal_group: 같은 구 안 여러 행정동으로 나뉜 법정동 ('대연동' → 대연1·3·4·5·6동, 전부 분석)
-    # ambiguous: 구가 다른 동네가 섞여 되물어야 함 ('송정동' → 해운대구 송정동 / 강서구 녹산동)
+    # ok: 행정동 하나로 확정 / legal_group: 같은 도시·구 안 여러 행정동으로 나뉜 법정동 ('대연동' → 대연1·3·4·5·6동, 전부 분석)
+    # ambiguous: 구나 도시가 다른 동네가 섞여 되물어야 함 ('송정동' → 해운대구 송정동 / 강서구 녹산동, '신사동' → 서울 강남구·관악구·은평구)
+    # district: 구·도시 이름만 말함 ('해운대', '서울')
     status: Literal["ok", "legal_group", "ambiguous", "district", "not_found"]
     query: str
-    dong: str | None = None                            # status == ok 일 때 확정된 행정동
+    dong: str | None = None                            # status == ok 일 때 확정된 행정동 id (부산 '전포1동', 서울 '서울 강남구 신사동')
     gu: str | None = None
-    candidates: list[str] = field(default_factory=list)  # legal_group: 소속 행정동 전부 / ambiguous·district: 고를 수 있는 행정동
+    candidates: list[str] = field(default_factory=list)  # legal_group: 소속 행정동 전부 / ambiguous·district: 고를 수 있는 행정동 (모두 id)
     alias: bool = False                                # 별칭('해리단길', '망미단길')으로 찾음 → 답변에 어느 동 기준인지 밝힌다
     alias_key: str | None = None                       # 찾은 DONG_ALIASES 키 ('센텀동' → '센텀'). 구역 점수(predictor.alias_area) 조회용
+    city: str | None = None                            # '부산' / '서울'. 도시가 섞인 ambiguous·도시를 못 정한 district 는 None
 
     @property
     def dongs(self):
-        """분석할 행정동 목록. ok 면 1개, legal_group 이면 소속 행정동 전부, 나머지(되묻기)는 빈 목록."""
+        """분석할 행정동 id 목록. ok 면 1개, legal_group 이면 소속 행정동 전부, 나머지(되묻기)는 빈 목록."""
         if self.status == "ok":
             return [self.dong]
         if self.status == "legal_group":
             return list(self.candidates)
         return []
 
-def _split_gu(text: str):
-    # '해운대구 우동' → ('해운대구', '우동')
+    @property
+    def area_label(self):
+        """district 되묻기에 쓰는 지역 이름 ('해운대구', '서울 강남구', '서울')."""
+        if self.gu and (self.city == "서울" or len(GU_CITIES.get(self.gu, ())) > 1):
+            return f"{self.city} {self.gu}" if self.city else self.gu
+        return self.gu or self.city or ""
+
+def _split(text: str):
+    """'서울 강남구 신사동' → ('서울', '강남구', '신사동'), '해운대구 우동' → (None, '해운대구', '우동'), '전포1동' → (None, None, '전포1동')."""
     parts = text.split()
+    city = None
+    if parts and parts[0] in CITY_WORDS:
+        city = CITY_WORDS[parts[0]]
+        parts = parts[1:]
     if len(parts) >= 2:
         gu = DISTRICT_SHORT_NAMES.get(parts[0], parts[0])
-        if gu in DISTRICTS:
-            return gu, "".join(parts[1:])
-    return None, text.replace(" ", "")
+        if gu in GU_CITIES and (city is None or city in GU_CITIES[gu]):
+            return city, gu, "".join(parts[1:])
+    return city, None, "".join(parts)
 
-def _top_dongs(gu: str, n: int = 5):
-    dongs = [(name, v["stores"]) for name, v in ADMIN_DONGS.items() if v["gu"] == gu]
-    return [name for name, _ in sorted(dongs, key=lambda x: -x[1])[:n]]
+def _in_scope(place: str, city: str | None, gu: str | None):
+    v = PLACES[place]
+    return (city is None or v["city"] == city) and (gu is None or v["gu"] == gu)
 
-def _admin_candidates(name: str, gu: str | None):
+def _top_dongs(city: str | None, gu: str | None, n: int = 5):
+    places = [(p, v["stores"]) for p, v in PLACES.items() if _in_scope(p, city, gu)]
+    return [p for p, _ in sorted(places, key=lambda x: -x[1])[:n]]
+
+def _admin_candidates(name: str, city: str | None, gu: str | None):
     # 행정동 이름 일치 + 법정동 이름에 속한 행정동들 ('송정동' 은 해운대구 행정동이자 강서구 법정동)
-    found = []
-    if name in ADMIN_DONGS:
-        found.append(name)
-    for entry in LEGAL_DONGS.get(name, []):
-        found.extend(entry["admin_dongs"])
+    found = list(NAME_INDEX.get(name, []))
+    for _, _, places in LEGAL_INDEX.get(name, []):
+        found.extend(places)
     found = list(dict.fromkeys(found))  # 순서 유지 중복 제거
-    return [d for d in found if gu is None or ADMIN_DONGS[d]["gu"] == gu]
+    return [p for p in found if _in_scope(p, city, gu)]
+
+def _place_key(place: str):
+    return PLACES[place]["city"], PLACES[place]["gu"]
 
 def _result_from(query: str, candidates: list[str]):
     if len(candidates) == 1:
-        return DongResult("ok", query, dong=candidates[0], gu=ADMIN_DONGS[candidates[0]]["gu"])
-    gus = {ADMIN_DONGS[c]["gu"] for c in candidates}
-    if len(gus) == 1:  # 한 법정동이 같은 구 안 여러 행정동으로 나뉨 → 되묻지 않고 전부 분석
-        return DongResult("legal_group", query, gu=gus.pop(), candidates=candidates)
-    return DongResult("ambiguous", query, candidates=candidates)
+        city, gu = _place_key(candidates[0])
+        return DongResult("ok", query, dong=candidates[0], gu=gu, city=city)
+    places = {_place_key(c) for c in candidates}
+    if len(places) == 1:  # 한 법정동이 같은 도시·구 안 여러 행정동으로 나뉨 → 되묻지 않고 전부 분석
+        city, gu = places.pop()
+        return DongResult("legal_group", query, gu=gu, candidates=candidates, city=city)
+    cities = {city for city, _ in places}
+    return DongResult("ambiguous", query, candidates=candidates, city=cities.pop() if len(cities) == 1 else None)
 
 def resolve_dong(text: str | None):
-    """사용자가 말한 동 이름을 행정동으로 확정한다. 못 하면 이유와 후보를 돌려준다."""
+    """사용자가 말한 동 이름을 행정동 id 로 확정한다 (부산·서울). 못 하면 이유와 후보를 돌려준다."""
     if not text or not text.strip():
         return None
     query = text.strip()
-    gu, name = _split_gu(query)
+    city, gu, name = _split(query)
+    if not name:  # '서울' 처럼 도시만 말함
+        return DongResult("district", query, city=city, candidates=_top_dongs(city, None))
 
-    # 0) 별칭 → 그 지역이 걸친 행정동 전부. 별칭 뒤에 '동' 을 붙여 말한 경우도 별칭으로 본다 ('센텀동' → '센텀')
+    # 0) 별칭(부산 지명) → 그 지역이 걸친 행정동 전부. 별칭 뒤에 '동' 을 붙여 말한 경우도 별칭으로 본다 ('센텀동' → '센텀')
     key = name.replace("·", "").upper()  # 'biff광장' → 'BIFF광장'
     if key not in DONG_ALIASES and key.endswith("동"):
         key = key[:-1]
-    alias = DONG_ALIASES.get(key)
+    alias = DONG_ALIASES.get(key) if city in (None, "부산") else None
     if alias:
-        dongs = [d for d in alias if gu is None or ADMIN_DONGS[d]["gu"] == gu]
+        dongs = [d for d in alias if _in_scope(d, None, gu)]
         if not dongs:  # '수영구 해리단길' 처럼 구가 맞지 않음
             return DongResult("not_found", query)
         result = _result_from(query, dongs)
@@ -180,26 +237,33 @@ def resolve_dong(text: str | None):
         return result
 
     # 1) 행정동·법정동 이름과 정확히 일치
-    if candidates := _admin_candidates(name, gu):
-        # 행정동 이름 그대로 말했고 다른 후보가 같은 구 안이면 그 행정동으로 본다
-        # ('초읍동' 은 법정동 초읍동이 연지동에도 걸쳐 있지만, 행정동 초읍동을 뜻하는 경우)
-        if name in candidates and len({ADMIN_DONGS[c]["gu"] for c in candidates}) == 1:
-            return _result_from(query, [name])
+    if candidates := _admin_candidates(name, city, gu):
+        # 행정동 이름 그대로 말했고 다른 후보가 같은 도시·구 안이면 그 행정동으로 본다
+        # ('초읍동' 은 법정동 초읍동이 연지동에도 걸쳐 있지만, 행정동 초읍동을 뜻하는 경우.
+        #  '강남구 신사동' 도 법정동 신사동이 압구정동에 걸치지만 행정동 신사동)
+        exact = [c for c in candidates if PLACES[c]["name"] == name]
+        if exact and len({_place_key(c) for c in candidates}) == 1:
+            return _result_from(query, exact[:1])
         return _result_from(query, candidates)
 
-    # 2) 구·군 단위 지명 ('해운대', '수영구')
+    # 2) 구·군 단위 지명 ('해운대', '수영구', '강남'). 두 도시에 있는 구('중구')는 도시도 같이 되묻는다
     district = DISTRICT_SHORT_NAMES.get(name, name)
-    if district in DISTRICTS:
-        return DongResult("district", query, gu=district, candidates=_top_dongs(district))
+    if gu is None and district in GU_CITIES and (city is None or city in GU_CITIES[district]):
+        cities = GU_CITIES[district] if city is None else {city}
+        only = next(iter(cities)) if len(cities) == 1 else None
+        return DongResult("district", query, gu=district, city=only, candidates=_top_dongs(only, district))
 
     # 3) '전포' → '전포동' 처럼 '동' 을 빼고 말한 경우
-    if candidates := _admin_candidates(name + "동", gu):
+    if candidates := _admin_candidates(name + "동", city, gu):
         return _result_from(query, candidates)
 
-    return DongResult("not_found", query)
+    return DongResult("not_found", query, city=city)
 
 def label_dongs(dongs: list[str]):
-    # 후보가 여러 구에 걸쳐 있으면 '해운대구 송정동' 처럼 구 이름을 붙여 보여준다
-    if len({ADMIN_DONGS[d]["gu"] for d in dongs}) > 1:
-        return [f"{ADMIN_DONGS[d]['gu']} {d}" for d in dongs]
-    return dongs
+    """되묻기·안내에 보여줄 이름. 부산 동은 이름만 ('전포1동'), 여러 구에 걸치면 '해운대구 송정동',
+    도시가 섞이면 '부산 중구 중앙동'. 서울 동은 id 가 이미 '서울 강남구 신사동' 이다."""
+    if len({city_of(d) for d in dongs}) > 1:
+        return [d if city_of(d) == "서울" else f"부산 {PLACES[d]['gu']} {d}" for d in dongs]
+    if len({PLACES[d]["gu"] for d in dongs if d in PLACES}) > 1:
+        return [d if city_of(d) == "서울" else f"{PLACES[d]['gu']} {d}" for d in dongs]
+    return list(dongs)

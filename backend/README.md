@@ -17,10 +17,12 @@ backend/
   auth.py            Supabase 로그인 토큰 검증 (/chat · /predict · /explain 에 적용)
   sql/               Supabase SQL Editor 에서 한 번 실행하는 표 정의 (analysis_history)
   llm.py             Gemini 호출(재시도 2회, 429 즉시 포기, 답변 모델 실패 시 Flash-Lite 로 답변), 의도·슬롯 추출, 답변 생성 + 숫자 환각 검사
-  normalize.py       업종 동의어 → 4개 업종, 동 이름 → 행정동 확정
-  predictor.py       model/area_scores.json(모델 담당 점수표, 지금은 T_bc3h) 로드 → PredictResponse 로 변환 (파일 없으면 더미)
+  normalize.py       업종 동의어 → 4개 업종, 동 이름 → 행정동 확정 (부산·서울)
+  predictor.py       점수표 로드 → PredictResponse 로 변환 (파일 없으면 더미). 부산 model/area_scores.json,
+                     서울 model/t_bc3h_seoul/seoul/area_scores.json (둘 다 T_bc3h_seoul)
   data/busan_dongs.json      부산 행정동 206개 조회표 (scripts/build_dong_table.py 로 생성)
-  scripts/build_dong_table.py
+  data/seoul_dongs.json      서울 행정동 426개·법정동 464개 조회표 (scripts/build_seoul_dong_table.py, Supabase stores 에서)
+  scripts/build_dong_table.py, scripts/build_seoul_dong_table.py
   tests/             pytest (Gemini 는 가짜 클라이언트로 대체 → API 비용 없음)
   eval/              대화 평가 질의 50개 + 실행 스크립트 (실제 Gemini 호출)
 ```
@@ -84,6 +86,11 @@ python eval/run_eval.py   # 의도·슬롯 정확도 (실제 Gemini 호출, 질�
 ```bash
 python scripts/build_dong_table.py
 ```
+서울 표는 모델 행정동 목록(`model/t_bc3h_seoul/seoul/dongs.json`)이 바뀌었을 때만. 서울 원본이 git 에 없어서
+Supabase `stores`(서울, 2025-12)에서 좌표·점포 수·법정동을 읽는다 (`.env` 의 anon 키, 읽기만. 약 3분):
+```bash
+python scripts/build_seoul_dong_table.py
+```
 
 ---
 
@@ -119,15 +126,19 @@ python scripts/build_dong_table.py
 - 점수를 확률·생존율(%)로 바꿔 말하지 않고, 요인을 인과로 단정하지 않는다 (데이터팀 serving_guide 주의사항).
 - 답변 속 숫자가 도구 결과에 없는 숫자면 그 답변을 버리고 템플릿 답변을 쓴다 (PRD 9장 환각 방지).
 - 동이 2곳 이상이면 점수가 있는 동·데이터 부족 동 이름이 답변에 **하나라도 빠지면** 그 답변을 버리고 템플릿 답변을 쓴다 (템플릿은 동 개수와 상관없이 전부 나열).
+  서울 동은 `서울 강남구 신사동` 또는 `강남구 신사동` 으로 말하면 된다.
+- 부산 동과 서울 동이 같이 나오면 점수는 도시 안 순위라 **도시끼리 비교하지 않는다**: 프롬프트 규칙, 템플릿은 도시별로 따로 나열,
+  `reply` 끝에 "부산 점수와 서울 점수는 서로 직접 비교할 수 없어요" 안내.
 
 ### `POST /predict`
-요청: `{ dong: string, category: string, franchise?: boolean }` — 동은 행정동으로 확정 가능해야 함(예: `전포1동`), 업종은 동의어 허용, `franchise` 기본 `false`
+요청: `{ dong: string, category: string, franchise?: boolean, city?: '부산' | '서울', gu?: string }` — 동은 행정동으로 확정 가능해야 함(예: `전포1동`), 업종은 동의어 허용, `franchise` 기본 `false`
+- 서울은 같은 동 이름이 여러 구에 있어서 (`신사동`: 강남구·관악구) `city: '서울', gu: '강남구'` 를 같이 보내거나 `dong: '서울 강남구 신사동'` 으로 보낸다. 없으면 `422` 되묻기
 응답: `PredictResponse` / 동이 모호하거나 지원하지 않는 업종이면 `422`, 그 동에 같은 업종 자리가 5곳 미만이면 `404` (`detail` 에 안내 문구)
 동 하나만 돌려주므로 `대연동` 처럼 여러 행정동으로 나뉜 법정동도 `422` (소속 행정동을 `detail` 에 나열).
 
 ### `POST /explain`
 조건 분석 페이지(`/simulator`)용. 고른 조건으로 점수와 설명 문장을 함께 받는다.
-요청: `/predict` 와 같음 `{ dong, category, franchise? }`. 단 `category` 는 4개가 아니라 **점수표의 업종 전부(38개)** 를 받는다 (그 페이지가 38개를 보여 줌). 점수표 업종명을 그대로 보내면 띄어쓰기도 그대로 맞춘다 (`요리 주점`)
+요청: `/predict` 와 같음 `{ dong, category, franchise?, city?, gu? }` (서울 동은 `city`·`gu` 를 같이). 단 `category` 는 4개가 아니라 **점수표의 업종 전부(38개)** 를 받는다 (그 페이지가 38개를 보여 줌). 점수표 업종명을 그대로 보내면 띄어쓰기도 그대로 맞춘다 (`요리 주점`)
 응답:
 ```ts
 {
@@ -142,30 +153,39 @@ python scripts/build_dong_table.py
 ### `PredictResponse` 필드의 실제 의미 (점수표 기준)
 | 필드 | 값 |
 |---|---|
+| `dong` | 부산 `전포1동` (예전과 같음) / 서울 `서울 강남구 신사동` (같은 이름이 여러 구·도시에 있어 도시·구를 붙인 id) / 골목 구역이면 구역 이름 |
+| `city` | `부산` · `서울`. 프론트 지도 검색·표시용 |
 | `category` | `카페` · `편의점` · `미용실` · `치킨` (모델·데이터와 같은 이름) |
-| `score` | 같은 업종·같은 프랜차이즈 설정에서 **동끼리 비교한 백분위** 0~100 (소수 1자리) |
-| `diffFromAvg` | `score` − 같은 업종 동 평균 점수 |
+| `score` | 같은 **도시**·업종·프랜차이즈 설정에서 **동끼리 비교한 백분위** 0~100 (소수 1자리). 부산 점수와 서울 점수는 비교할 수 없다 |
+| `diffFromAvg` | `score` − 같은 도시·업종 동 평균 점수 |
 | `positives` / `negatives` | `label` = 모델이 만든 요인 문장, `feature` = 피처 키(한글, features.json 기준) |
 | `value` | 점수표의 SHAP 값 (자리별 SHAP 평균). 반올림으로 0 이 된 요인은 뺀다. SHAP 값이 없는 예전 점수표면 순위용 임시 값 ±0.03/0.02/0.01 |
 
 `survivalProb` 는 2026-10-31 프론트 계약에서 빠져 응답에 없다 (점수표에 확률이 없음).
 
 ### `GET /health`
-`{ status: 'ok', llm: boolean, scores: string | null }` — `scores` 는 점수표 모델 버전, `null` 이면 더미 점수
+`{ status: 'ok', llm: boolean, scores: string | null, seoul: boolean, auth: boolean }` — `scores` 는 점수표 모델 버전, `null` 이면 더미 점수.
+`seoul: false` 면 서울 점수표가 없어 서울 동은 데이터 부족으로 답한다
 
 ---
 
 ## 📝 동 이름 처리 규칙
-예측 단위는 **행정동**이다. LLM 이 뽑은 동 이름은 아래 순서로 확정한다.
+예측 단위는 **행정동**이다 (부산·서울). LLM 이 뽑은 동 이름은 아래 순서로 확정한다.
+앞에 도시(`서울`, `부산광역시` 등)·구(`강남구`, `강남`)를 붙여 말하면 그 범위 안에서만 찾는다 (`서울 강남구 신사동`).
 1. 행정동·법정동 이름 일치
    - 행정동이 하나면 확정. 행정동 이름과 같은 법정동도 그 행정동 하나 (`초읍동`, `좌천동`)
    - 같은 구 안 여러 행정동으로 나뉜 법정동이면 **되묻지 않고 소속 행정동 전부 분석** (`대연동` → 대연1·3·4·5·6동 5곳, `연산동` → 8곳). 상위 몇 곳만 고르지 않는다.
      여러 행정동으로 나뉜 법정동은 `busan_dongs.json` 기준 56개, 그중 55개가 이 경우
    - 구가 다른 동명이동은 다른 동네라 되묻기 (`송정동` → 해운대구 송정동 / 강서구 녹산동). `강서구 송정동` 처럼 구를 말하면 확정
    - 동네 3곳 제한(`MAX_COMPARE_DONGS`)은 사용자가 말한 동네 수만 센다. 법정동을 펼친 행정동 수는 세지 않는다 (`대연동이랑 전포동` → 7곳)
-2. 구·군 이름 (`해운대`, `수영구`) → 그 구의 대표 동을 예시로 되묻기
+   - **서울·부산 사이, 서울 안 여러 구에 같은 이름이 있으면 되묻기**: `신사동` → 서울 강남구·관악구 신사동(+ 법정동 신사동이 걸친 압구정동, 은평구 신사1·2동),
+     `중앙동` → 부산 중구 / 서울 관악구. 도시·구를 붙여 말하면 확정 (`강남구 신사동`, `부산 중앙동`). 서울에만 있는 이름은 도시 없이도 확정 (`역삼1동`, `명동`)
+   - 서울 법정동도 같은 규칙 (`역삼동` → 서울 강남구 역삼1·2동 전부). 부산 별칭(`서면` 등)은 `서울 ○○` 으로 물으면 쓰지 않는다
+2. 구·군 이름 (`해운대`, `수영구`, `강남`) → 그 구의 대표 동을 예시로 되묻기. `중구`·`강서구` 처럼 두 도시에 다 있는 구는 도시도 같이 되묻기
 3. `동` 을 빼고 말한 경우 (`전포` → `전포동`)
-4. 그래도 없으면 "부산 지역만 분석 가능" 안내
+4. 그래도 없으면 "부산과 서울 지역만 분석 가능" 안내
+
+서울은 아직 거리·상권 별칭이 없다 (`홍대`, `강남역`, `성수` 등은 찾지 못함 → 4번 안내). 필요하면 `DONG_ALIASES` 처럼 추가한다.
 
 0. (1보다 먼저) 거리·상권 별칭 → 그 지역이 **실제로 걸친 행정동 전부** (`normalize.py` 의 `DONG_ALIASES`)
    - `해리단길` → 우1동, `전리단길` → 전포1·2동, `망미단길` → 수영동·망미1·2동, `광안리` → 광안2동·민락동, `센텀` → 우2동·재송1동 등 50여 개

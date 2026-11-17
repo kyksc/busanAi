@@ -8,32 +8,46 @@ from pathlib import Path
 # (구, 행정동, 업종, 프랜차이즈) → 점수(업종 안 동 백분위 0~100) + 요인 문장 상위 3개.
 # 실행 위치(CWD)와 무관하게 repo 루트의 model/ 폴더를 가리킨다
 MODEL_DIR = Path(__file__).resolve().parent.parent / "model"
-AREA_SCORES_PATH = MODEL_DIR / "area_scores.json"
+AREA_SCORES_PATH = MODEL_DIR / "area_scores.json"  # 부산 (서빙 점수표. T_bc3h_seoul 부터 t_bc3h_seoul/busan 과 같은 파일)
+# 서울 점수표 (부산+서울 모델 T_bc3h_seoul, 구는 도시 이름을 뗀 값). 점수는 도시 안 백분위라 부산 점수와 직접 비교할 수 없다
+SEOUL_SCORES_PATH = MODEL_DIR / "t_bc3h_seoul" / "seoul" / "area_scores.json"
 # 골목형 별칭 구역(해리단길 등) 점수표 — scripts/build_alias_scores.py. 구역 모양·자리 수는 alias_areas.geojson
 ALIAS_SCORES_PATH = MODEL_DIR / "alias_scores.json"
 ALIAS_AREAS_PATH = Path(__file__).resolve().parent / "data" / "alias_areas.geojson"
 # 행정동 경계 (vuski/admdongkor 2026-07, 부산 206동, 약 5m 단순화 — data/raw/busan_dong_boundary/busan_dong.geojson 복사본)
 DONG_BOUNDARY_PATH = Path(__file__).resolve().parent / "data" / "busan_dong_boundary.geojson"
 
-area_scores = {}       # (행정동, 업종, 프랜차이즈) → row
-category_average = {}  # (업종, 프랜차이즈) → 점수 평균 (diffFromAvg 계산용)
-model_version = None
+area_scores = {}       # (행정동 id, 업종, 프랜차이즈) → row. id 는 normalize 와 같다: 부산 '전포1동', 서울 '서울 강남구 신사동'
+category_average = {}  # (도시, 업종, 프랜차이즈) → 점수 평균 (diffFromAvg 계산용, 도시마다 따로)
+model_version = None   # 부산 점수표 모델 버전 (/health)
+seoul_loaded = False
 
-def load_area_scores(path: Path | None = None):
-    global area_scores, category_average, model_version
-    path = path or AREA_SCORES_PATH
+def city_of(place: str):
+    return "서울" if place.startswith("서울 ") else "부산"
+
+def load_area_scores(path: Path | None = None, seoul_path: Path | None = None):
+    global area_scores, category_average, model_version, seoul_loaded
+    path, seoul_path = path or AREA_SCORES_PATH, seoul_path or SEOUL_SCORES_PATH
     if not path.exists():
-        area_scores, category_average, model_version = {}, {}, None
+        area_scores, category_average, model_version, seoul_loaded = {}, {}, None, False
         print(f"⚠️ 경고: {path} 가 없습니다. (더미 점수로 대체됩니다)")
         return
     data = json.loads(path.read_text(encoding="utf-8"))
     area_scores = {(r["행정동"], r["업종"], r["프랜차이즈"]): r for r in data["rows"]}
-    totals = {}
-    for (_, category, franchise), r in area_scores.items():
-        totals.setdefault((category, franchise), []).append(r["score"])
-    category_average = {k: sum(v) / len(v) for k, v in totals.items()}
     model_version = data.get("model_version")
-    print(f"✅ 점수표 로드 완료! (모델 {model_version}, {len(area_scores)}행)")
+    seoul_loaded = seoul_path.exists()
+    if seoul_loaded:
+        seoul = json.loads(seoul_path.read_text(encoding="utf-8"))
+        for r in seoul["rows"]:
+            gu = r["구"].removeprefix("서울 ")  # 예전 점수표처럼 '서울 중구' 로 와도 같은 id
+            area_scores[(f"서울 {gu} {r['행정동']}", r["업종"], r["프랜차이즈"])] = r
+    else:
+        print(f"⚠️ 서울 점수표 없음 ({seoul_path}) — 서울 동은 데이터 부족으로 답합니다")
+    totals = {}
+    for (place, category, franchise), r in area_scores.items():
+        totals.setdefault((city_of(place), category, franchise), []).append(r["score"])
+    category_average = {k: sum(v) / len(v) for k, v in totals.items()}
+    print(f"✅ 점수표 로드 완료! (모델 {model_version}, {len(area_scores)}행, 서울 {'포함' if seoul_loaded else '없음'})")
     load_alias_scores()
 
 # ==========================================
@@ -196,12 +210,13 @@ def to_factors(items: list, sign: int, used: set):
 # ==========================================
 def table_categories():
     """점수표에 있는 업종 (T_bc3h 는 38개). 채팅은 4개만 쓰고, 조건 분석 페이지(/explain)는 전부 쓴다. 점수표가 없으면 빈 집합."""
-    return {category for category, _ in category_average}
+    return {category for _, category, _ in category_average}
 
 
 def predict_survival(dong: str, category: str, franchise: bool = False):
     """frontend/src/types/api.ts 의 PredictResponse 구조로 돌려준다.
-    dong 은 확정된 행정동. 점수표에 없는 (동, 업종) 이면 None (그 동에 같은 업종 자리가 5곳 미만 = 데이터 부족)."""
+    dong 은 확정된 행정동 id (부산 '전포1동', 서울 '서울 강남구 신사동').
+    점수표에 없는 (동, 업종) 이면 None (그 동에 같은 업종 자리가 5곳 미만 = 데이터 부족)."""
     if not area_scores:
         return dummy_prediction(dong, category)
 
@@ -209,13 +224,15 @@ def predict_survival(dong: str, category: str, franchise: bool = False):
     if row is None:
         return None
 
+    city = city_of(dong)
     score = round(float(row["score"]), 1)
     used = set()
     return {
         "dong": dong,
         "category": category,
+        "city": city,
         "score": score,
-        "diffFromAvg": round(score - category_average[(category, franchise)], 1),
+        "diffFromAvg": round(score - category_average[(city, category, franchise)], 1),  # 같은 도시 안 평균
         "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
         "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
     }
@@ -230,8 +247,9 @@ def predict_alias(area: str, category: str, franchise: bool = False):
     return {
         "dong": area,
         "category": category,
+        "city": "부산",  # 별칭 구역은 부산만
         "score": score,
-        "diffFromAvg": round(score - category_average[(category, franchise)], 1),  # 동 점수와 같은 잣대라 동 평균과 비교
+        "diffFromAvg": round(score - category_average[("부산", category, franchise)], 1),  # 동 점수와 같은 잣대라 동 평균과 비교
         "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
         "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
     }
