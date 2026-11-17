@@ -39,3 +39,16 @@ export interface ChatResponse {
   reply: string
   prediction?: PredictResponse
 }
+
+/** POST /explain 요청 — 조건 분석 페이지에서 고른 조건. category 는 점수표 업종명 그대로 (38개 모두 가능) */
+export interface ExplainRequest {
+  dong: string // 행정동 (예: 전포1동)
+  category: string
+  franchise: boolean
+}
+
+/** POST /explain 응답. prediction 은 /predict·채팅과 같은 점수, reply 는 AI 설명 (10~20초 걸릴 수 있음) */
+export interface ExplainResponse {
+  prediction: PredictResponse
+  reply: string
+}

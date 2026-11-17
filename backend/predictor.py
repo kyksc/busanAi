@@ -194,6 +194,11 @@ def to_factors(items: list, sign: int, used: set):
 # ==========================================
 # 생존 예측 (F1 + F2)
 # ==========================================
+def table_categories():
+    """점수표에 있는 업종 (T_bc3h 는 38개). 채팅은 4개만 쓰고, 조건 분석 페이지(/explain)는 전부 쓴다. 점수표가 없으면 빈 집합."""
+    return {category for category, _ in category_average}
+
+
 def predict_survival(dong: str, category: str, franchise: bool = False):
     """frontend/src/types/api.ts 의 PredictResponse 구조로 돌려준다.
     dong 은 확정된 행정동. 점수표에 없는 (동, 업종) 이면 None (그 동에 같은 업종 자리가 5곳 미만 = 데이터 부족)."""

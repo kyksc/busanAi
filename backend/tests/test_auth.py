@@ -42,6 +42,10 @@ def test_invalid_token_is_401(api, supabase):
     assert "다시 로그인" in res.json()["detail"]
 
 
+def test_explain_needs_login(api, supabase):
+    assert api.post("/explain", json={"dong": "전포1동", "category": "카페"}).status_code == 401
+
+
 def test_valid_token_passes(api, supabase, gemini):
     gemini.responses = [AnalyzedInput(intent="chitchat")]
     res = api.post("/chat", json={"message": "안녕"}, headers={"Authorization": f"Bearer {VALID_TOKEN}"})
