@@ -22,9 +22,10 @@ backend/
                      서울 model/t_bc3h_seoul/seoul/area_scores.json (둘 다 T_bc3h_seoul)
   data/busan_dongs.json      부산 행정동 206개 조회표 (scripts/build_dong_table.py 로 생성)
   data/seoul_dongs.json      서울 행정동 426개·법정동 464개 조회표 (scripts/build_seoul_dong_table.py, Supabase stores 에서)
-  scripts/build_dong_table.py, scripts/build_seoul_dong_table.py
+  data/station_aliases.json  지하철역 384곳 → 주변 행정동 (scripts/build_station_aliases.py)
+  scripts/build_dong_table.py, scripts/build_seoul_dong_table.py, scripts/build_station_aliases.py
   tests/             pytest (Gemini 는 가짜 클라이언트로 대체 → API 비용 없음)
-  eval/              대화 평가 질의 50개 + 실행 스크립트 (실제 Gemini 호출)
+  eval/              대화 평가 질의 56개(서울·역 6개 포함) + 실행 스크립트 (실제 Gemini 호출)
 ```
 
 ---
@@ -78,6 +79,8 @@ pytest tests              # 단위·API 테스트 (Gemini 호출 없음)
 python eval/run_eval.py   # 의도·슬롯 정확도 (실제 Gemini 호출, 질의 사이 4.5초 → 약 4분, 목표 90%)
 ```
 2026-10-30 `gemini-3.5-flash-lite` 결과: 의도 50/50, 슬롯 40/40.
+2026-11-17 (서울 질의 6개 추가 후): 의도 54/56, 슬롯 44/46. 틀린 2건은 둘 다 Gemini 503(과부하)으로 호출 실패.
+채점은 동 이름을 풀어서 비교한다 (`전포` 와 `전포동` 은 같은 전포1·2동 묶음이라 같은 답).
 평가 질의와 프롬프트 예시가 겹치지 않게 한다 (겹치면 점수가 부풀려진다). 평가 질의는 같은 사람이 프롬프트와 함께 쓴 것이라,
 팀원·실사용자 질문을 따로 모아 추가하는 것이 좋다.
 
@@ -181,11 +184,18 @@ python scripts/build_seoul_dong_table.py
    - **서울·부산 사이, 서울 안 여러 구에 같은 이름이 있으면 되묻기**: `신사동` → 서울 강남구·관악구 신사동(+ 법정동 신사동이 걸친 압구정동, 은평구 신사1·2동),
      `중앙동` → 부산 중구 / 서울 관악구. 도시·구를 붙여 말하면 확정 (`강남구 신사동`, `부산 중앙동`). 서울에만 있는 이름은 도시 없이도 확정 (`역삼1동`, `명동`)
    - 서울 법정동도 같은 규칙 (`역삼동` → 서울 강남구 역삼1·2동 전부). 부산 별칭(`서면` 등)은 `서울 ○○` 으로 물으면 쓰지 않는다
+   - `성수동1가`·`성수동2가` 처럼 '가' 로 나뉜 법정동은 앞부분 이름으로도 찾는다 (`성수동` → 성수1가1·2동, 성수2가1·3동, 부산 `동대신동` → 동대신1~3동).
+     같은 이름의 행정동·법정동이 따로 있으면 그쪽이 우선
 2. 구·군 이름 (`해운대`, `수영구`, `강남`) → 그 구의 대표 동을 예시로 되묻기. `중구`·`강서구` 처럼 두 도시에 다 있는 구는 도시도 같이 되묻기
 3. `동` 을 빼고 말한 경우 (`전포` → `전포동`)
 4. 그래도 없으면 "부산과 서울 지역만 분석 가능" 안내
 
-서울은 아직 거리·상권 별칭이 없다 (`홍대`, `강남역`, `성수` 등은 찾지 못함 → 4번 안내). 필요하면 `DONG_ALIASES` 처럼 추가한다.
+0-1. (0 다음) **지하철역** (`강남역`, `서면역`, `홍대입구역`) → 역이 있는 행정동 + 역에서 100m 안에 경계가 있는 이웃 동 (`data/station_aliases.json`, 부산·서울 384곳)
+   - 같은 도시 안이면 구가 달라도 같은 역 상권이라 되묻지 않고 전부 분석 (`강남역` → 역삼1동·서초2동·서초4동). 두 도시에 같은 역 이름(`시청역`)은 도시를 되묻기
+   - 역 좌표는 Supabase `subway_stations`, 경계는 부산 `busan_dong_boundary.geojson`·서울 `frontend/public/data/seoul_dong_paths.json`(정훈님 지도, 역투영 오차 약 45m).
+     다시 만들기: `python scripts/build_station_aliases.py` (simulator 브랜치가 머지되기 전에는 `--seoul-paths` 로 파일 위치를 준다)
+
+서울은 역이 아닌 거리·상권 별칭이 아직 없다 (`홍대`, `가로수길` 등은 찾지 못함 → 4번 안내. `성수`·`이태원` 은 3번 규칙으로 법정동을 찾음). 필요하면 `DONG_ALIASES` 처럼 근거를 달아 추가한다.
 
 0. (1보다 먼저) 거리·상권 별칭 → 그 지역이 **실제로 걸친 행정동 전부** (`normalize.py` 의 `DONG_ALIASES`)
    - `해리단길` → 우1동, `전리단길` → 전포1·2동, `망미단길` → 수영동·망미1·2동, `광안리` → 광안2동·민락동, `센텀` → 우2동·재송1동 등 50여 개

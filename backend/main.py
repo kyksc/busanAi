@@ -102,6 +102,8 @@ def dong_question(result):
     legal_group('대연동')은 /chat 에서는 전부 분석하지만, 동 하나만 돌려주는 /predict 에서는 되묻는다."""
     if result.status in ("ambiguous", "legal_group"):
         labels = ", ".join(label_dongs(result.candidates))
+        if result.alias and result.status == "ambiguous" and result.city is None:  # '시청역' → 서울 시청역 / 부산 시청역
+            return f"'{result.query}'은(는) 부산과 서울에 모두 있어요: {labels}. 어느 도시인지 알려주세요! (예: 부산 {result.query})"
         if result.alias:
             return f"'{result.query}'은(는) {labels}에 걸쳐 있어요. 어느 동을 분석해드릴까요?"
         if result.status == "ambiguous":  # 구·도시가 다른 같은 이름 ('신사동', '중앙동', '송정동')

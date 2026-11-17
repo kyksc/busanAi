@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -72,6 +73,18 @@ for _name, _entries in LEGAL_DONGS.items():
 for _name, _entries in _seoul["legal_dongs"].items():
     for _e in _entries:
         LEGAL_INDEX.setdefault(_name, []).append(("서울", _e["gu"], [seoul_id(_e["gu"], d) for d in _e["admin_dongs"]]))
+# '성수동1가'·'성수동2가' 처럼 '가' 로 나뉜 법정동은 사람들이 '성수동' 이라고 부른다 → 앞부분 이름으로도 찾는다
+# (서울 성수동 → 성수1가1·2동, 성수2가1·3동 / 부산 동대신동 → 동대신1~3동). 같은 이름의 행정동·법정동이 있으면 그쪽이 우선
+_ga_groups: dict = {}  # '성수동' → {(도시, 구): [행정동 id]}
+for _name, _entries in LEGAL_INDEX.items():
+    if _m := re.fullmatch(r"(.+동)\d+가", _name):
+        for _c, _g, _places in _entries:
+            _group = _ga_groups.setdefault(_m.group(1), {}).setdefault((_c, _g), [])
+            _group += [p for p in _places if p not in _group]
+for _base, _groups in _ga_groups.items():
+    if _base not in LEGAL_INDEX and _base not in NAME_INDEX:
+        LEGAL_INDEX[_base] = [(c, g, places) for (c, g), places in _groups.items()]
+
 GU_CITIES: dict = {}  # 구 이름 → 그 구가 있는 도시들 ('중구' → 부산·서울)
 for _v in PLACES.values():
     GU_CITIES.setdefault(_v["gu"], set()).add(_v["city"])
@@ -137,6 +150,14 @@ DONG_ALIASES = {
 }
 _unknown = sorted({d for dongs in DONG_ALIASES.values() for d in dongs} - set(ADMIN_DONGS))
 assert not _unknown, f"DONG_ALIASES 에 없는 행정동: {_unknown}"
+
+# 지하철역 → 역이 있는 행정동 + 역에서 100m 안에 경계가 있는 이웃 동 (scripts/build_station_aliases.py, 부산·서울 384곳)
+# 키는 '강남역' 처럼 '역' 을 붙인 이름에서 띄어쓰기·가운뎃점을 뺀 형태
+STATION_TABLE_PATH = Path(__file__).resolve().parent / "data" / "station_aliases.json"
+STATION_ALIASES: dict = {}
+if STATION_TABLE_PATH.exists():
+    for _key, _places in json.loads(STATION_TABLE_PATH.read_text(encoding="utf-8"))["stations"].items():
+        STATION_ALIASES[_key.replace("·", "").replace(" ", "")] = [p for p in _places if p in PLACES]
 
 # '해운대' → '해운대구', '강남' → '강남구' 처럼 구·군의 줄임말 (두 도시). '중', '서' 처럼 한 글자는 오인식이 많아 제외
 DISTRICT_SHORT_NAMES = {gu[:-1]: gu for gu in GU_CITIES if len(gu) > 2}
@@ -234,6 +255,24 @@ def resolve_dong(text: str | None):
             return DongResult("not_found", query)
         result = _result_from(query, dongs)
         result.alias, result.alias_key = True, key
+        return result
+
+    # 0-1) 지하철역 ('강남역', '서면역') → 역 주변 행정동. 같은 도시 안이면 구가 달라도 같은 역 상권이라 전부 분석
+    #      (강남역 → 역삼1동·서초2동·서초4동). 두 도시에 같은 역 이름이면 ('시청역') 도시를 되묻는다
+    station = STATION_ALIASES.get(key) if key.endswith("역") else None
+    if station:
+        places = [p for p in station if _in_scope(p, city, gu)]
+        if not places:
+            return DongResult("not_found", query, city=city)
+        cities = {PLACES[p]["city"] for p in places}
+        if len(places) == 1:
+            result = _result_from(query, places)
+        elif len(cities) == 1:
+            gus = {PLACES[p]["gu"] for p in places}
+            result = DongResult("legal_group", query, gu=gus.pop() if len(gus) == 1 else None, candidates=places, city=cities.pop())
+        else:
+            result = DongResult("ambiguous", query, candidates=places)
+        result.alias = True
         return result
 
     # 1) 행정동·법정동 이름과 정확히 일치

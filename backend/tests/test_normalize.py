@@ -187,3 +187,49 @@ def test_every_seoul_score_dong_is_reachable():
     for gu, dong in pairs:
         result = resolve_dong(f"서울 {gu} {dong}")
         assert result.status == "ok" and result.dong == f"서울 {gu} {dong}", (gu, dong, result)
+
+
+# ---------- 지하철역 (data/station_aliases.json: 역이 있는 동 + 100m 안 이웃 동) ----------
+
+@pytest.mark.parametrize("query, places", [
+    ("홍대입구역", ["서울 마포구 서교동"]),
+    ("서면역", ["부전1동", "부전2동"]),
+    ("해운대역", ["우1동"]),
+])
+def test_resolve_station(query, places):
+    result = resolve_dong(query)
+    assert result.alias
+    assert sorted(result.dongs) == sorted(places)
+
+
+def test_station_across_districts_in_one_city_is_analyzed_together():
+    # 강남역은 강남구·서초구 경계 → 같은 역 상권이라 되묻지 않고 전부
+    result = resolve_dong("강남역")
+    assert result.status == "legal_group" and result.city == "서울"
+    assert {"서울 강남구 역삼1동", "서울 서초구 서초2동"} <= set(result.dongs)
+
+
+def test_station_in_both_cities_asks_city():
+    result = resolve_dong("시청역")  # 서울 시청역 / 부산 시청역
+    assert result.status == "ambiguous" and result.city is None
+    assert resolve_dong("부산 시청역").dongs and all(not d.startswith("서울 ") for d in resolve_dong("부산 시청역").dongs)
+    assert all(d.startswith("서울 ") for d in resolve_dong("서울 시청역").dongs)
+
+
+def test_every_station_points_to_known_dongs():
+    from normalize import PLACES, STATION_ALIASES
+    assert len(STATION_ALIASES) > 300
+    for key, places in STATION_ALIASES.items():
+        assert places and all(p in PLACES for p in places), key
+
+
+@pytest.mark.parametrize("query, places", [
+    ("성수동", ["서울 성동구 성수1가1동", "서울 성동구 성수1가2동", "서울 성동구 성수2가1동", "서울 성동구 성수2가3동"]),
+    ("성수", ["서울 성동구 성수1가1동", "서울 성동구 성수1가2동", "서울 성동구 성수2가1동", "서울 성동구 성수2가3동"]),
+    ("동대신동", ["동대신1동", "동대신2동", "동대신3동"]),  # 부산 법정동 동대신동1~3가
+])
+def test_legal_dong_split_by_ga_is_found_by_base_name(query, places):
+    # 법정동 '성수동1가'·'성수동2가' 를 사람들은 '성수동' 이라고 부른다
+    result = resolve_dong(query)
+    assert result.status == "legal_group"
+    assert sorted(result.dongs) == sorted(places)

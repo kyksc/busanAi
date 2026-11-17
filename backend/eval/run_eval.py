@@ -37,8 +37,8 @@ def dong_key(text: str):
     if result.status == "ok":
         return result.dong
     if result.status == "district":
-        return result.gu
-    if result.status == "ambiguous":
+        return (result.city, result.gu)
+    if result.status in ("ambiguous", "legal_group"):  # '전포' 와 '전포동' 은 같은 전포1·2동 묶음
         return tuple(sorted(result.candidates))
     return text.replace(" ", "")
 

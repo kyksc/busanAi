@@ -48,3 +48,9 @@
 {"id": 48, "message": "편의점", "history": [{"role": "user", "content": "전포1동 어때?"}, {"role": "assistant", "content": "'전포1동'의 어떤 업종 상권을 분석해드릴까요? (카페, 편의점, 미용실, 치킨)"}], "intent": "predict", "dongs": ["전포1동"], "category": "편의점"}
 {"id": 49, "message": "부전2동", "history": [{"role": "user", "content": "서면 치킨집"}, {"role": "assistant", "content": "'서면'은(는) 부전1동, 부전2동(으)로 나뉘어 있어요. 어느 동을 분석해드릴까요?"}], "intent": "predict", "dongs": ["부전2동"], "category": "치킨"}
 {"id": 50, "message": "그럼 부전2동이랑 비교하면?", "history": [{"role": "user", "content": "전포1동 카페 어때?"}, {"role": "assistant", "content": "전포1동 카페의 점수는 8.7점으로, 같은 업종 동네 평균보다 41.6점 낮습니다."}], "intent": "compare", "dongs": ["전포1동", "부전2동"], "category": "카페"}
+{"id": 51, "message": "서울 마포구 서교동에 카페 내면 어때", "intent": "predict", "dongs": ["서울 마포구 서교동"], "category": "카페"}
+{"id": 52, "message": "관악구 신림동 편의점 차려도 될까", "intent": "predict", "dongs": ["관악구 신림동"], "category": "편의점"}
+{"id": 53, "message": "서울 성수동이랑 연남동 중에 카페 어디가 나아?", "intent": "compare", "dongs": ["서울 성수동", "서울 연남동"], "category": "카페"}
+{"id": 54, "message": "잠실역 근처 치킨집 어때", "intent": "predict", "dongs": ["잠실역"], "category": "치킨"}
+{"id": 55, "message": "부산 중앙동 미용실 전망 알려줘", "intent": "predict", "dongs": ["부산 중앙동"], "category": "미용실"}
+{"id": 56, "message": "종로구 혜화동이랑 전포동 카페 비교", "intent": "compare", "dongs": ["종로구 혜화동", "전포동"], "category": "카페"}

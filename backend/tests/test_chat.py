@@ -610,3 +610,17 @@ def test_predict_and_explain_accept_city_and_district(api, gemini):
 
 def test_health_reports_seoul(api):
     assert api.get("/health").json()["seoul"] is True
+
+
+def test_station_alias_answers_every_nearby_dong(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["강남역"], category="카페"), *GEMINI_DOWN_ALL]
+    body = chat(api, "강남역 카페 어때?").json()
+    assert body["reply"].startswith("'강남역'은(는) 행정동")  # 어느 동 기준인지 먼저 밝힌다
+    assert "서울 강남구 역삼1동" in body["reply"] and "서울 서초구 서초2동" in body["reply"]
+    assert [p["dong"] for p in body["comparison"]] == ["서울 강남구 역삼1동"]  # 샘플 점수표에는 역삼1동만 있음
+
+
+def test_station_in_both_cities_asks_city(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["시청역"], category="편의점")]
+    reply = chat(api, "시청역 편의점").json()["reply"]
+    assert "부산과 서울에 모두 있어요" in reply and "서울 중구 소공동" in reply
