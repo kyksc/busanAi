@@ -23,6 +23,9 @@ next-env.d.ts
 .env.*
 !.env.example
 
+# backend/scripts/build_score_sql.py 가 만드는 점수 SQL (약 2MB, 점수표로 언제든 다시 만든다)
+backend/sql/_scores/
+
 # ─────────────────────────────────────────────
 # 대용량 데이터 — git에 넣지 않는다 (외부 스토리지로 공유)
 #   재현은 데이터가 아니라 scripts/ 로 보장한다

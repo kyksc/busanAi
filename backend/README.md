@@ -15,7 +15,8 @@
 backend/
   main.py            FastAPI 앱, /chat · /predict · /explain · /health, 의도별 분기·슬롯 검증·되묻기
   auth.py            Supabase 로그인 토큰 검증 (/chat · /predict · /explain 에 적용)
-  sql/               Supabase SQL Editor 에서 한 번 실행하는 표 정의 (analysis_history)
+  sql/               Supabase SQL Editor 에서 실행하는 SQL (analysis_history, 부산+서울 데이터 표 다시 만들기)
+  scripts/build_score_sql.py  모델 점수표 → dong_prediction_scores 에 넣는 SQL
   llm.py             Gemini 호출(재시도 2회, 429 즉시 포기, 답변 모델 실패 시 Flash-Lite 로 답변), 의도·슬롯 추출, 답변 생성 + 숫자 환각 검사
   normalize.py       업종 동의어 → 4개 업종, 동 이름 → 행정동 확정 (부산·서울)
   predictor.py       점수표 로드 → PredictResponse 로 변환 (파일 없으면 더미). 부산 model/area_scores.json,
@@ -94,6 +95,22 @@ Supabase `stores`(서울, 2025-12)에서 좌표·점포 수·법정동을 읽는
 ```bash
 python scripts/build_seoul_dong_table.py
 ```
+
+### Supabase 데이터 표 (Text-to-SQL 용, 부산+서울)
+상철님 zip(`supabase_busan_seoul_*.zip`)의 CSV 5개 + 모델 점수표. 모든 표 맨 앞에 `city`('부산'/'서울'). 2026-11-16 적재·검증 완료.
+1. `sql/supabase_1_check.sql`: 지울 표 6개 확인 (`analysis_history`·`profiles` 는 남김). 결과 B 가 비어 있어야 한다
+2. `sql/supabase_2_rebuild.sql`: 6개 표를 지우고 다시 만든다 (한 트랜잭션)
+3. CSV 넣기: **대시보드 "Import data from CSV" 는 큰 파일에서 한글이 몇 행씩 깨진다** (행 수는 맞게 나와서 눈치채기 어렵다. stores 570행·closure_stats 23행 발생).
+   대시보드로 넣었다면 넣은 뒤 원본 CSV 와 한 행씩 비교해 깨진 행을 다시 넣는다
+4. `sql/supabase_3_verify.sql`: 도시별 행 수 확인
+
+`dong_prediction_scores` 는 점수표 모양으로 바꿨다 (`sql/supabase_5_scores_table.sql`): 프랜차이즈 여부별 점수가 2개라 `franchise` 를 기본키에 넣고,
+`grid_count` → `sites`(자리 수), `survival_prob` 는 뺐다. 모델이 바뀌면 SQL 을 다시 만들어 번호 순서대로 SQL Editor 에서 실행한다
+(도시마다 첫 파일이 그 도시 행을 먼저 지운다. 나온 SQL 은 커밋하지 않는다):
+```bash
+python scripts/build_score_sql.py ../model/t_bc3h_seoul/busan/area_scores.json ../model/t_bc3h_seoul/seoul/area_scores.json --out sql/_scores
+```
+`score` 는 같은 도시·업종·프랜차이즈 설정 안 동 백분위라 도시끼리, 업종끼리는 비교할 수 없다.
 
 ---
 
