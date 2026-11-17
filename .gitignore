@@ -53,6 +53,9 @@ model/*
 !model/alias_scores.json
 !model/*.py
 !model/CLAUDE.md
+# 부산+서울 모델: 도시별 점수표·기준표만 추적, 모델 파일(xgb_s*.json)은 제외
+!model/t_bc3h_seoul/
+model/t_bc3h_seoul/xgb_*.json
 
 # ─────────────────────────────────────────────
 # OS / IDE
