@@ -101,7 +101,11 @@ python scripts/build_seoul_dong_table.py
 1. `sql/supabase_1_check.sql`: 지울 표 6개 확인 (`analysis_history`·`profiles` 는 남김). 결과 B 가 비어 있어야 한다
 2. `sql/supabase_2_rebuild.sql`: 6개 표를 지우고 다시 만든다 (한 트랜잭션)
 3. CSV 넣기: **대시보드 "Import data from CSV" 는 큰 파일에서 한글이 몇 행씩 깨진다** (행 수는 맞게 나와서 눈치채기 어렵다. stores 570행·closure_stats 23행 발생).
-   대시보드로 넣었다면 넣은 뒤 원본 CSV 와 한 행씩 비교해 깨진 행을 다시 넣는다
+   대시보드로 넣었다면 넣은 뒤 원본 CSV 와 한 행씩 비교해 깨진 행을 다시 넣는다:
+   ```bash
+   python scripts/verify_supabase_csv.py <CSV 폴더>   # 표마다 깨진 행·빠진 행 수. 있으면 sql/_fix/supabase_fix.sql 생성
+   ```
+   만든 SQL 을 SQL Editor 에서 실행하고 스크립트를 다시 돌려 모두 0 인지 확인한다 (깨진 글자가 아닌 차이면 표를 다시 만들라고 알려 준다)
 4. `sql/supabase_3_verify.sql`: 도시별 행 수 확인
 
 `dong_prediction_scores` 는 점수표 모양으로 바꿨다 (`sql/supabase_5_scores_table.sql`): 프랜차이즈 여부별 점수가 2개라 `franchise` 를 기본키에 넣고,

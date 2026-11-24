@@ -25,6 +25,8 @@ next-env.d.ts
 
 # backend/scripts/build_score_sql.py 가 만드는 점수 SQL (약 2MB, 점수표로 언제든 다시 만든다)
 backend/sql/_scores/
+# backend/scripts/verify_supabase_csv.py 가 만드는 수정 SQL (깨진 행을 다시 넣는 데이터가 들어 있다)
+backend/sql/_fix/
 
 # ─────────────────────────────────────────────
 # 대용량 데이터 — git에 넣지 않는다 (외부 스토리지로 공유)
