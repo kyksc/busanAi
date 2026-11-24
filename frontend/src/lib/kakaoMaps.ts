@@ -152,7 +152,7 @@ export function loadKakaoMaps(): Promise<Kakao> {
 /** "전포동" 같은 동 이름을 부산 안의 좌표로 바꾼다. 주소 검색이 실패하면 키워드 검색으로 한 번 더 찾는다 */
 export function geocodeDong(kakao: Kakao, dong: string): Promise<KakaoLatLng | null> {
   const { services, LatLng } = kakao.maps
-  const query = dong.startsWith('서울 ') ? dong : `부산 ${dong}` // 서울 동은 백엔드가 '서울 강남구 신사동' 처럼 보낸다
+  const query = `부산 ${dong}`
   const toLatLng = (r: GeocodeResult) => new LatLng(Number(r.y), Number(r.x))
 
   return new Promise((resolve) => {
