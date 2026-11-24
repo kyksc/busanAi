@@ -17,7 +17,8 @@ Supabase 적재용 CSV를 만든다 (Text-to-SQL F4, PRD 5장). 스키마는 doc
 
 입력 함수는 38업종 파이프라인(C:/busanAi-ext/scripts)의 도시별 버전을 쓴다. 모듈이 import 시점에 CITY 환경변수를 읽어서
 도시마다 이 스크립트를 하위 프로세스로 한 번씩 돌려 parts/에 저장하고, 마지막에 합친다.
-실행: .venv/Scripts/python.exe scripts/export_supabase.py
+합칠 때 clean()이 동 이름 통일(DONG_RENAME), 공백 정리, 자료 없음 행·중복 역 줄 제거를 한다.
+실행: .venv/Scripts/python.exe scripts/export_supabase.py  (정리 규칙만 바꿨으면 --from-parts 로 parts/ 만 다시 합친다)
 """
 import os
 import subprocess
@@ -115,14 +116,46 @@ def city_part(city):
     save(pd.concat(frames, ignore_index=True), "closure_stats")
 
 
+# 표마다 다른 동 이름을 모델 점수표·closure_stats 2024 의 행정동 이름으로 맞춘다 (2026-11-24 점검).
+#   stores(202512 스냅샷)는 신설동·용두동·신호동을 따로 두고, closure_stats 는 2023년부터 합친 이름, 인구는 처음부터 합친 이름이다.
+#   원래 이름은 stores.legal_dong 에 남아 있다. 학습 데이터도 같은 동의 인구를 붙여 쓰고 있다
+DONG_RENAME = {
+    ("부산", "강서구", "신호동"): "녹산동",
+    ("서울", "동대문구", "신설동"): "용신동",
+    ("서울", "동대문구", "용두동"): "용신동",
+    ("서울", "중랑구", "면목제3.8동"): "면목3.8동",  # 인구 표기만 '제'가 붙어 있다
+}
+
+
+def clean(name, df):
+    """합친 표를 정리한다: 글자 공백, 동 이름 통일, 자료 없음(0) 행, 같은 역 중복 줄."""
+    for c in df.columns[df.dtypes.astype(str).isin(["object", "str", "string"])]:
+        # 원천 상호명·업종 중분류에 전각 공백·끝 공백이 섞여 있어 `industry_mid = '비알코올'` 이 0건이 된다
+        df[c] = df[c].str.replace("　", " ", regex=False).str.strip()
+    if "dong" in df.columns:
+        key = list(zip(df["city"], df["gu"], df["dong"]))
+        df["dong"] = [DONG_RENAME.get(k, d) for k, d in zip(key, df["dong"])]
+    if name == "closure_stats":  # 2020~2022 의 신설동·용두동(+ 용신동 3업종)처럼 합친 동은 더한다
+        df = df.groupby(["city", "obs_year", "industry", "gu", "dong"], as_index=False)[["stores", "closed_within_1y"]].sum()
+    if name == "dong_population":  # 서울 2020 상일1·2동, 2021 상일동: 분동 전후로 원천에 인구 0 행이 같이 있다
+        df = df[df["population"] > 0]
+    if name == "station_traffic":  # 신내, 7호선 부천·인천 구간 일부 연도: 원천에 승하차가 0 (자료 없음)
+        df = df[df["riders"] > 0]
+    if name == "subway_stations":  # 부산 2호선 양산·부산대양산캠퍼스·금곡: 좌표 자릿수만 다른 같은 역 두 줄
+        df = df.drop_duplicates(["city", "name", "line"])
+    return df.reset_index(drop=True)
+
+
 def main():
     PARTS.mkdir(parents=True, exist_ok=True)
-    for city in CITIES:
-        subprocess.run([sys.executable, __file__], env={**os.environ, "CITY": city, "SUPABASE_PART": "1"}, check=True)
+    if "--from-parts" not in sys.argv:  # --from-parts: 원천을 다시 읽지 않고 parts/ 만 합친다 (정리 규칙만 바꿨을 때)
+        for city in CITIES:
+            subprocess.run([sys.executable, __file__], env={**os.environ, "CITY": city, "SUPABASE_PART": "1"}, check=True)
     keys = {"stores": ["city", "snapshot", "store_id"], "dong_population": ["city", "year", "gu", "dong"],
+            "subway_stations": ["city", "name", "line"],
             "station_traffic": ["city", "year", "station"], "closure_stats": ["city", "obs_year", "industry", "gu", "dong"]}
     for name in TABLES:
-        df = pd.concat([pd.read_parquet(PARTS / f"{c}_{name}.parquet") for c in CITIES], ignore_index=True)
+        df = clean(name, pd.concat([pd.read_parquet(PARTS / f"{c}_{name}.parquet") for c in CITIES], ignore_index=True))
         if name in keys:
             dup = df.duplicated(keys[name]).sum()
             assert dup == 0, f"{name}: 기본키 중복 {dup}건"
