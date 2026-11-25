@@ -9,9 +9,12 @@ export interface KakaoLatLng {
 
 export interface KakaoMap {
   setCenter(latlng: KakaoLatLng): void
+  panTo(latlng: KakaoLatLng): void
   setBounds(bounds: KakaoLatLngBounds, paddingTop?: number, paddingRight?: number, paddingBottom?: number, paddingLeft?: number): void
   getLevel(): number
-  setLevel(level: number, opts?: { animate?: boolean }): void
+  setLevel(level: number, opts?: { anchor?: KakaoLatLng; animate?: boolean | { duration: number } }): void
+  setZoomable(zoomable: boolean): void
+  getProjection(): { coordsFromContainerPoint(point: unknown): KakaoLatLng }
   relayout(): void
   addControl(control: unknown, position: unknown): void
 }
@@ -22,6 +25,7 @@ export interface KakaoLatLngBounds {
 
 export interface KakaoOverlay {
   setMap(map: KakaoMap | null): void
+  setZIndex(zIndex: number): void
 }
 
 interface GeocodeResult {
@@ -50,6 +54,8 @@ export interface Kakao {
   maps: {
     load(cb: () => void): void
     LatLng: new (lat: number, lng: number) => KakaoLatLng
+    Point: new (x: number, y: number) => unknown
+    LatLngBounds: new () => KakaoLatLngBounds & { extend(latlng: KakaoLatLng): void }
     Map: new (el: HTMLElement, opts: { center: KakaoLatLng; level: number }) => KakaoMap
     CustomOverlay: new (opts: {
       position: KakaoLatLng
@@ -147,6 +153,51 @@ export function loadKakaoMaps(): Promise<Kakao> {
   })
 
   return loading
+}
+
+const WHEEL_STEP = 40 // 이만큼 쌓이면 한 단계 확대·축소 (마우스 휠 한 칸은 약 100, 트랙패드는 잘게 들어온다)
+const WHEEL_ZOOM_MS = 280
+const MIN_LEVEL = 1
+const MAX_LEVEL = 14
+
+/**
+ * 휠 확대·축소를 커서 위치 기준 애니메이션으로 바꾼다. 애니메이션이 끝나기 전 입력은 무시해 단계가 뛰지 않게 한다.
+ * 터치 기기에서는 setZoomable(false)가 손가락 확대까지 막으므로 마우스·트랙패드 환경에서만 켠다.
+ * 돌려주는 함수를 부르면 해제된다.
+ */
+export function enableSmoothWheelZoom(kakao: Kakao, map: KakaoMap, box: HTMLElement) {
+  if (!window.matchMedia('(pointer: fine)').matches) return () => {}
+  map.setZoomable(false)
+
+  let delta = 0
+  let timer: number | undefined
+
+  function onWheel(event: WheelEvent) {
+    event.preventDefault()
+    if (timer !== undefined) return
+    delta += event.deltaY
+    if (Math.abs(delta) < WHEEL_STEP) return
+
+    const level = map.getLevel() + Math.sign(delta)
+    delta = 0
+    if (level < MIN_LEVEL || level > MAX_LEVEL) return
+
+    const rect = box.getBoundingClientRect()
+    const point = new kakao.maps.Point(event.clientX - rect.left, event.clientY - rect.top)
+    map.setLevel(level, {
+      anchor: map.getProjection().coordsFromContainerPoint(point),
+      animate: { duration: WHEEL_ZOOM_MS },
+    })
+    timer = window.setTimeout(() => {
+      timer = undefined
+    }, WHEEL_ZOOM_MS)
+  }
+
+  box.addEventListener('wheel', onWheel, { passive: false })
+  return () => {
+    box.removeEventListener('wheel', onWheel)
+    window.clearTimeout(timer)
+  }
 }
 
 /** "전포동" 같은 동 이름을 부산 안의 좌표로 바꾼다. 주소 검색이 실패하면 키워드 검색으로 한 번 더 찾는다 */

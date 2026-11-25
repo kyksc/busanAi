@@ -227,6 +227,128 @@ html.garden-snap {
   box-shadow: 0 4px 14px rgba(14, 52, 41, .3);
 }
 
+/* 유동인구 지도의 동별 원 (PopulationMap). 겹쳐도 구분되도록 크림색 테두리를 두른다.
+   크기 0인 자리 표시자 위에 떠 있어서 크기가 변해도 중심이 움직이지 않는다 */
+.flow-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--size);
+  height: var(--size);
+  translate: -50% -50%;
+  border: 1.5px solid var(--bg);
+  border-radius: 50%;
+  background: rgba(31, 110, 85, .62);
+  cursor: pointer;
+  transition: width .35s ease, height .35s ease, background-color .15s;
+}
+
+.flow-dot[hidden] { display: none; }
+
+/* 작은 원도 누르기 쉽게 반응 영역만 넓힌다 */
+.flow-dot::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+
+.flow-dot::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  translate: -50% 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #0e3429;
+  color: #f5f0e4;
+  font-family: var(--font-garden);
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+}
+
+.flow-dot:hover,
+.flow-dot:focus-visible {
+  background: rgba(14, 52, 41, .85);
+  outline: none;
+}
+
+.flow-dot:hover::after,
+.flow-dot:focus-visible::after {
+  opacity: 1;
+}
+
+.flow-dot.is-active {
+  background: #ed756c;
+  box-shadow: 0 0 0 2px #0e3429;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-dot { transition: none; }
+}
+
+/* 조건 선택 지도 (components/ScoreMap.tsx): 행정동 경계 SVG. 동 안은 점수 색, 경계선은 확대해도 같은 굵기 */
+.score-map { background: #faf7ef; }
+.score-map svg { cursor: grab; touch-action: none; user-select: none; }
+.score-map svg:active { cursor: grabbing; }
+.score-map-view { transform-origin: 0 0; }
+.score-map-view.is-animating { transition: transform .45s cubic-bezier(.22, 1, .36, 1); }
+
+.dong-shape {
+  stroke: #faf7ef;
+  stroke-width: 0.8px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: opacity .25s, fill .3s;
+}
+.dong-shape:hover { stroke: #0e3429; stroke-width: 1.4px; }
+.dong-shape.is-dim { opacity: .28; }
+
+.dong-selected {
+  fill: none;
+  stroke: #ed756c;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.dong-labels text {
+  font-family: var(--font-garden);
+  font-size: var(--label-size);
+  font-weight: 500;
+  fill: #0e3429;
+  paint-order: stroke;
+  stroke: #faf7ef;
+  stroke-width: var(--label-halo);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.dong-labels text.is-selected { font-weight: 700; }
+
+.score-map-tip {
+  position: absolute;
+  z-index: 20;
+  translate: -50% calc(-100% - 12px);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #0e3429;
+  color: #f5f0e4;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.score-map-tip b { font-weight: 600; margin-right: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .score-map-view.is-animating, .dong-shape { transition: none; }
+}
+
 /* 같은 업종 점포 핀: 꽃봉오리 같은 물방울. 아래 끝이 점포 위치다 (yAnchor: 1) */
 .map-pin {
   display: block;
