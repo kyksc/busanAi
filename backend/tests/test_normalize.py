@@ -10,11 +10,24 @@ from normalize import normalize_category, resolve_dong
     ("치킨전문점", "치킨"),
     ("헤어샵", "미용실"),
     ("편의점", "편의점"),
-    ("한식", "한식"),  # 지원 업종이 아니면 그대로 → 호출부에서 안내
+    ("한식", "백반/한정식"),
+    ("고깃집", "돼지고기 구이/찜"),
+    ("술집", "요리 주점"),
+    ("PC방", "PC방"),
+    ("피씨방", "PC방"),
+    ("꽃집", "꽃집"),  # 매핑에 없으면 그대로 → 호출부에서 안내
     (None, None),
 ])
 def test_normalize_category(raw, expected):
     assert normalize_category(raw) == expected
+
+
+def test_normalize_category_matches_score_table_names():
+    table = {"요리 주점", "카페", "돼지고기 구이/찜"}
+    assert normalize_category("요리 주점", table) == "요리 주점"  # 띄어쓰기를 지우지 않는다
+    assert normalize_category("요리주점", table) == "요리 주점"   # 띄어쓰기가 달라도 점수표 이름으로
+    assert normalize_category("삼겹살집", table) == "돼지고기 구이/찜"
+    assert normalize_category("꽃집", table) == "꽃집"
 
 
 @pytest.mark.parametrize("query, dong", [

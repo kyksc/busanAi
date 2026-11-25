@@ -160,8 +160,15 @@ def compare_needs_more(intent, raw_dongs, dongs):
         return ChatResponse(intent=intent, reply=f"'{raw_dongs[0]}'와(과) 비교할 동네를 하나 더 알려주세요!")
     return ChatResponse(intent=intent, reply=f"말씀하신 곳이 모두 {dongs[0]}(으)로 확인돼요. 비교할 다른 동네를 알려주세요!")
 
+def service_categories():
+    """채팅·/predict·/explain 이 받는 업종 = 점수표 업종(T_bc3h_seoul 38개). 점수표가 없거나 작은 테스트 표여도 기존 4업종은 받는다"""
+    return predictor.table_categories() | set(SUPPORTED_CATEGORIES)
+
+CATEGORY_EXAMPLES = "카페, 치킨, 편의점, 미용실, 백반/한정식, 요리 주점, 김밥/만두/분식"
+
 def unsupported_category_reply(category: str):
-    return f"죄송해요, '{category}'은(는) 아직 분석할 수 없어요. 현재는 {', '.join(SUPPORTED_CATEGORIES)} 4개 업종만 분석할 수 있어요."
+    return (f"죄송해요, '{category}'은(는) 아직 분석할 수 없어요. 지금은 {len(service_categories())}개 업종"
+            f"({CATEGORY_EXAMPLES} 등)을 분석할 수 있어요.")
 
 def no_data_reply(dong: str, category: str):
     return f"{dong}에는 {category} 자리가 너무 적어서(5곳 미만) 점수를 매기기 어려워요. 가까운 다른 동이나 다른 업종으로 알려주세요."
@@ -203,14 +210,12 @@ def health():
         "auth": auth.is_enabled(),           # False 면 로그인 없이 누구나 호출 가능 (로컬 개발용)
     }
 
-def checked_prediction(request: PredictRequest, categories=SUPPORTED_CATEGORIES):
+def checked_prediction(request: PredictRequest):
     """동·업종을 확정해 점수를 찾는다. 모호하거나 지원하지 않으면 422, 그 동에 자리가 적으면 404."""
-    # 점수표 업종명 그대로 오면 정규화하지 않는다 (normalize_category 가 '요리 주점' 의 띄어쓰기를 지운다)
-    category = request.category if request.category in categories else normalize_category(request.category)
+    categories = service_categories()
+    category = normalize_category(request.category, categories)  # '요리주점'·'고깃집' → 점수표 이름
     if category not in categories:
-        detail = (unsupported_category_reply(request.category) if categories is SUPPORTED_CATEGORIES
-                  else f"'{request.category}'은(는) 점수표에 없는 업종이에요.")
-        raise HTTPException(status_code=422, detail=detail)
+        raise HTTPException(status_code=422, detail=unsupported_category_reply(request.category))
     result = resolve_dong(request.place_query())
     area = predictor.alias_area(result.alias_key) if result else None
     if area and (prediction := predictor.predict_alias(area, category, request.franchise)):
@@ -234,7 +239,7 @@ def predict(request: PredictRequest):
 # 그 페이지가 점수표의 업종 전부(38개)를 보여 주므로 4개로 막지 않는다. Gemini 가 안 되면 503 대신 템플릿 답변
 @app.post("/explain", response_model=ExplainResponse, response_model_exclude_none=True, dependencies=[Depends(auth.require_user)])
 def explain(request: PredictRequest):
-    prediction = checked_prediction(request, predictor.table_categories() or SUPPORTED_CATEGORIES)
+    prediction = checked_prediction(request)
     shop = "프랜차이즈" if request.franchise else "개인"
     question = f"{prediction['dong']} {shop} {prediction['category']} 창업 전망을 알려 주세요."
     reply = llm.generate_answer(question, [prediction], request.franchise) or template_answer([prediction])
@@ -246,12 +251,12 @@ def chat_with_ai(request: ChatRequest):
     if not llm.is_ready():
         raise HTTPException(status_code=503, detail="AI 서버 설정이 완료되지 않았습니다. (.env 확인 필요)")
 
-    analyzed = llm.analyze_user_input(request.message, request.history)
+    analyzed = llm.analyze_user_input(request.message, request.history, sorted(service_categories()))
     if analyzed is None:
         raise HTTPException(status_code=503, detail="AI 분석 서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해주세요.")
 
     intent = analyzed.intent
-    category = normalize_category(analyzed.category)
+    category = normalize_category(analyzed.category, service_categories())
     print(f"🧐 [AI 분석] {intent} | 원본({analyzed.dongs} {analyzed.category}) ➡️ 업종({category}) 프랜차이즈({analyzed.franchise})")
 
     if intent == "chitchat":
@@ -270,7 +275,7 @@ def chat_with_ai(request: ChatRequest):
 
     if not raw_dongs and not category:
         return ChatResponse(intent=intent, reply="어느 동네의 어떤 업종을 분석해드릴까요? (예: 전포1동 카페)")
-    if category and category not in SUPPORTED_CATEGORIES:
+    if category and category not in service_categories():
         return ChatResponse(intent=intent, reply=unsupported_category_reply(category))
     if not raw_dongs:
         return ChatResponse(intent=intent, reply=f"'{category}' 창업을 생각하시는군요! 어느 동네를 분석해드릴까요?")
@@ -291,7 +296,7 @@ def chat_with_ai(request: ChatRequest):
     if not category:
         if intent == "compare" and len(dongs) < 2 and not any(predictor.alias_area(r.alias_key) for r in resolved):
             return compare_needs_more(intent, raw_dongs, dongs)
-        return ChatResponse(intent=intent, reply=f"'{', '.join(raw_dongs)}'의 어떤 업종 상권을 분석해드릴까요? ({', '.join(SUPPORTED_CATEGORIES)})")
+        return ChatResponse(intent=intent, reply=f"'{', '.join(raw_dongs)}'의 어떤 업종 상권을 분석해드릴까요? (예: {CATEGORY_EXAMPLES})")
 
     # 분석 대상 = 별칭 구역(구역 점수가 있을 때) 또는 행정동. 말한 순서대로, 겹치면 한 번만
     targets, groups = [], []  # targets: ("area" | "dong", 이름)

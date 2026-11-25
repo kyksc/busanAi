@@ -18,7 +18,7 @@ backend/
   sql/               Supabase SQL Editor 에서 실행하는 SQL (analysis_history, 부산+서울 데이터 표 다시 만들기)
   scripts/build_score_sql.py  모델 점수표 → dong_prediction_scores 에 넣는 SQL
   llm.py             Gemini 호출(재시도 2회, 429 즉시 포기, 답변 모델 실패 시 Flash-Lite 로 답변), 의도·슬롯 추출, 답변 생성 + 숫자 환각 검사
-  normalize.py       업종 동의어 → 4개 업종, 동 이름 → 행정동 확정 (부산·서울)
+  normalize.py       업종 일상어 → 점수표 업종(38개), 동 이름 → 행정동 확정 (부산·서울)
   predictor.py       점수표 로드 → PredictResponse 로 변환 (파일 없으면 더미). 부산 model/area_scores.json,
                      서울 model/t_bc3h_seoul/seoul/area_scores.json (둘 다 T_bc3h_seoul)
   data/busan_dongs.json      부산 행정동 206개 조회표 (scripts/build_dong_table.py 로 생성)

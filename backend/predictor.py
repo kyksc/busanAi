@@ -209,7 +209,7 @@ def to_factors(items: list, sign: int, used: set):
 # 생존 예측 (F1 + F2)
 # ==========================================
 def table_categories():
-    """점수표에 있는 업종 (T_bc3h 는 38개). 채팅은 4개만 쓰고, 조건 분석 페이지(/explain)는 전부 쓴다. 점수표가 없으면 빈 집합."""
+    """점수표에 있는 업종 (T_bc3h_seoul 은 38개). 채팅·/predict·/explain 모두 이 업종을 받는다 (main.service_categories). 점수표가 없으면 빈 집합."""
     return {category for _, category, _ in category_average}
 
 

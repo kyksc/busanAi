@@ -107,8 +107,15 @@ def format_history(history: list[ChatMessage]):
         return "(없음)"
     return "\n".join(f"{'사용자' if m.role == 'user' else 'AI'}: {m.content}" for m in recent)
 
-def analyze_user_input(user_message: str, history: list[ChatMessage] | None = None):
-    """성공하면 AnalyzedInput, 재시도까지 모두 실패하면 None 을 반환한다."""
+def analyze_user_input(user_message: str, history: list[ChatMessage] | None = None, categories: list[str] | None = None):
+    """성공하면 AnalyzedInput, 재시도까지 모두 실패하면 None 을 반환한다.
+    categories: 점수표 업종 이름. 주면 일상어('고깃집')를 그 목록의 이름('돼지고기 구이/찜')으로 골라 달라고 한다."""
+    category_rule = (
+        "업종 이름. 아래 [업종 목록]에서 가장 가까운 이름을 목록에 적힌 그대로 고르세요 "
+        "(예: 고깃집·삼겹살 → 돼지고기 구이/찜, 술집 → 요리 주점, 분식집 → 김밥/만두/분식, 커피숍 → 카페). "
+        "목록에 맞는 업종이 없으면 말한 그대로 추출. 업종을 말하지 않았으면 null"
+        f"\n      [업종 목록] {', '.join(categories)}"
+        if categories else "업종 이름 (예: 카페, 치킨, 미용실, 편의점). 말한 그대로 추출. 없으면 null")
     prompt = f"""
     당신은 부산·서울 상권 분석 AI 'bizu'의 입력 분석기입니다.
     이전 대화와 현재 사용자 메시지를 분석하여 intent, dongs, category, franchise, mentions_brand 를 추출하세요.
@@ -130,7 +137,7 @@ def analyze_user_input(user_message: str, history: list[ChatMessage] | None = No
       도시('서울'·'부산')를 한 번만 말하고 동네를 여러 곳 말했으면 각 동네에 그 도시만 붙이세요 (예: "서울 역삼동이랑 논현동" → ["서울 역삼동", "서울 논현동"]).
       구 이름은 그 동네 바로 앞에 말한 경우에만 붙이고, 다른 동네의 구를 옮겨 붙이지 마세요
       (예: "북구 화명동, 만덕동" → ["북구 화명동", "만덕동"]). 말하지 않은 도시·구를 지어내 붙이지 마세요. 없으면 []
-    - category: 업종 이름 (예: 카페, 치킨, 미용실, 편의점). 말한 그대로 추출. 없으면 null
+    - category: {category_rule}
     - franchise: 프랜차이즈·가맹점으로 열 계획이라고 말했으면 true, 아니면 false
     - mentions_brand: 특정 브랜드·프랜차이즈 상호(예: 스타벅스, BBQ, CU)를 언급했으면 true
     - 현재 메시지에 없더라도 이전 대화에서 이미 말한 동네/업종이 있으면 이어받아 채우세요.
