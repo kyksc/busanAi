@@ -77,7 +77,6 @@ export interface Kakao {
       fillOpacity?: number
       map?: KakaoMap
     }) => KakaoOverlay & { getBounds(): KakaoLatLngBounds }
-    LatLngBounds: new () => KakaoLatLngBounds
     Polygon: new (opts: {
       path: KakaoLatLng[] | KakaoLatLng[][]
       strokeWeight?: number
