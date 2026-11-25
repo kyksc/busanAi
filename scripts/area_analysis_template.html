@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>상권 분석 데모</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,600&display=swap" rel="stylesheet">
+<style>
+/*__BASE_CSS__*/
+/* 이 페이지에서 더하는 스타일 */
+:root { --g1: #d9611e; --g2: #2f6fb5; --g3: #b8a000; --pos: #b3262c; --neg: #1f5fae; }
+.notice { padding: 12px 20px; display: flex; flex-direction: column; gap: 4px; border-color: #e2b25a; background: #fff6df; }
+.notice p { margin: 0; font-size: 13px; color: #5c4300; }
+.notice b { color: #3d2d00; }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-family: var(--mono); font-size: 10px; letter-spacing: .04em; border: 1px solid var(--line); color: var(--muted); background: color-mix(in srgb, var(--surface) 80%, transparent); }
+.badge.warn { color: #8a5a00; border-color: #e2b25a; background: #fff3d6; }
+.pos { color: var(--pos); }
+.neg { color: var(--neg); }
+.controls .toggles { gap: 12px 26px; }
+select#guSel, select#dongSel { flex: none; min-width: 110px; }
+svg.map path.dong.sel { fill: #e3ebdf; }
+svg.map path.dong { fill: #f1eee4; }
+svg.map .circ { fill: rgba(31, 110, 85, .09); stroke: var(--accent); stroke-width: 2px; stroke-dasharray: 2 5; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+svg.map .pin { fill: var(--ink); stroke: #fff; stroke-width: 2px; vector-effect: non-scaling-stroke; pointer-events: none; }
+svg.map .dots path { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+svg.map .stn { fill: none; stroke: #0e3429; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+svg.map .stn.halo { stroke: #fff; }
+svg.map text { font-family: var(--font); font-weight: 500; fill: var(--ink2); paint-order: stroke; stroke: #fff; stroke-linejoin: round; pointer-events: none; }
+svg.map text.stl { fill: var(--ink); font-weight: 600; }
+.legend .row { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 12px; color: var(--ink2); align-items: center; }
+.legend .row i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.legend .row i.sq { border-radius: 2px; background: var(--ink); }
+.summary .loc { font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: .04em; }
+.stats.s1 { grid-template-columns: 1fr; }
+.stat dd.sm { font-size: 18px; }
+.scope { font-size: 12px; color: var(--ink2); }
+.scope b { color: var(--ink); }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.card { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+.card.wide { grid-column: 1 / -1; }
+.card h2 { margin: 0; font-family: var(--display); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.card h2 small { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; font-weight: 400; color: var(--muted); margin-left: 8px; }
+.card p { margin: 0; font-size: 13px; color: var(--ink2); }
+.card p.fine { font-size: 12px; color: var(--muted); }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.tbl th { text-align: left; font-family: var(--mono); font-size: 10px; letter-spacing: .05em; font-weight: 400; color: var(--muted); padding: 6px 8px; background: color-mix(in srgb, var(--ink) 4%, transparent); }
+table.tbl th.r, table.tbl td.r { text-align: right; }
+table.tbl td { padding: 0; border-bottom: 1px solid var(--line); }
+table.tbl td > * { padding: 8px; }
+table.tbl tr.row { cursor: pointer; }
+table.tbl tr.row:hover td { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+table.tbl tr.row.on td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+table.tbl td button { width: 100%; text-align: inherit; border: 0; background: transparent; display: block; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; }
+.blk { display: inline-flex; gap: 2px; vertical-align: middle; }
+.blk i { width: 12px; height: 12px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.blk i.on { background: var(--accent); }
+.ex { font-size: 12px; color: var(--muted); }
+ul.list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+ul.list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+ul.list li:last-child { border-bottom: 0; }
+ul.list li span.v { color: var(--ink2); text-align: right; }
+.sub2 { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; color: var(--muted); margin: 6px 0 0; }
+.lg { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--ink2); }
+.lg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
+.readout { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.placeholder { border: 1px dashed color-mix(in srgb, var(--ink) 35%, transparent); border-radius: 16px; padding: 16px; color: var(--ink2); font-size: 13px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.placeholder b { color: var(--ink); }
+.go { align-self: flex-start; border: 0; border-radius: 999px; padding: 8px 18px; background: var(--pill); color: var(--bg); font-family: var(--mono); font-size: 12px; opacity: .45; cursor: not-allowed; }
+@media (max-width: 900px) { .cards { grid-template-columns: minmax(0, 1fr); } .readout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="paper" aria-hidden="true"></div>
+<header class="site">
+  <a class="brand" href="#" aria-label="BIZU"><b>BIZU</b><span>BIS + YOU</span></a>
+  <div class="right"><span class="tag">Busan business garden</span><span class="navpill">상권 분석</span></div>
+</header>
+<div class="app">
+  <header>
+    <h1>상권 분석</h1>
+    <p class="sub">지도를 눌러 위치를 정하면, 반경 안의 점포·인구·교통·임대료·점포 증감을 한 화면에서 봅니다 · 시연 페이지</p>
+  </header>
+
+  <section class="panelx notice" aria-label="읽을 때 주의">
+    <p><b>시연용 페이지입니다.</b> 실제 서비스 화면에서는 이 지도 자리에 카카오맵이 들어가고, 아래 수치는 백엔드 API로 받아 옵니다.</p>
+    <p>반경 안 인구는 행정동 인구를 반경과 겹치는 면적 비율로 나눈 <b>추정치</b>입니다. 임대료는 <b>상권 평균이며 가게 한 곳의 월세가 아닙니다.</b> 폐업 예측 점수는 아직 연결하지 않았고, 이 화면의 어떤 수치도 상권의 좋고 나쁨을 뜻하지 않습니다.</p>
+  </section>
+
+  <section class="panelx controls" aria-label="조작">
+    <div class="toggles">
+      <div class="group"><span class="lab">행정동</span><select id="guSel" aria-label="구"></select><select id="dongSel" aria-label="행정동"></select></div>
+      <div class="group"><span class="lab">반경</span><div class="seg" id="radSeg" role="group" aria-label="반경"></div></div>
+      <div class="group"><span class="lab">업종</span><div class="seg" id="grpSeg" role="group" aria-label="업종 그룹"></div></div>
+      <span class="badge" id="catBadge" style="display:none"></span>
+    </div>
+  </section>
+
+  <main class="main">
+    <section class="panelx mapcard" aria-label="지도">
+      <div class="mapwrap" id="mapwrap">
+        <svg class="map" id="map" role="img" aria-label="부산 행정동 지도와 반경 안 점포"><g id="g"></g></svg>
+        <div class="hint">지도의 다른 곳을 누르면 그 위치로 옮겨집니다. 끌어서 이동, 휠로 확대</div>
+        <div class="zoom">
+          <button id="zin" aria-label="확대">+</button>
+          <button id="zout" aria-label="축소">&minus;</button>
+          <button id="zfit" aria-label="반경에 맞추기" style="font-size:12px">반경</button>
+          <button id="zreset" aria-label="전체 보기" style="font-size:12px">전체</button>
+        </div>
+      </div>
+      <div class="legend">
+        <div class="row" id="legRow"></div>
+        <div class="cap">점은 반경 안 점포입니다(2026-06 상가정보). 점 색은 업종 그룹이고, 업종 현황 표에서 업종을 누르면 그 업종만 진하게 보입니다. 배경은 행정동 경계뿐이며 도로·건물은 없습니다.</div>
+      </div>
+    </section>
+
+    <aside class="panelx panel summary" aria-label="요약">
+      <div>
+        <span class="gu" id="sGu"></span>
+        <h2 id="sName"></h2>
+        <div class="loc" id="sLoc"></div>
+      </div>
+      <div class="scope" id="scopeLine"></div>
+      <dl class="stats" id="sStats"></dl>
+    </aside>
+  </main>
+
+  <div class="cards">
+    <section class="panelx card wide" aria-label="업종 현황">
+      <h2>업종 현황 <small id="indSub"></small></h2>
+      <p id="indNote"></p>
+      <div style="overflow-x:auto"><table class="tbl" id="indTbl"></table></div>
+      <p class="fine" id="indFine"></p>
+    </section>
+
+    <section class="panelx card" aria-label="생활인구">
+      <h2>생활인구 <small id="popSub"></small></h2>
+      <p id="popNote"></p>
+      <div class="readout" id="popRead"></div>
+      <div class="chartbox"><svg class="chart" id="popChart" viewBox="0 0 320 190" role="img" aria-label="시간대별 거주·직장·방문 인구"></svg></div>
+      <div class="lg"><span><i style="background:var(--accent)"></i>거주</span><span><i style="background:var(--g1)"></i>직장</span><span><i style="background:var(--g2)"></i>방문</span></div>
+      <p class="fine">월 평균 시간대별 값이며 요일 구분은 없습니다. 차트를 끌면 시간대를 바꿀 수 있습니다.</p>
+    </section>
+
+    <section class="panelx card" aria-label="점포 증감">
+      <h2>점포 증감 <small id="trSub"></small></h2>
+      <p id="trNote"></p>
+      <dl class="stats" id="trStats"></dl>
+      <p class="fine" id="trFine"></p>
+    </section>
+
+    <section class="panelx card" aria-label="교통과 시설">
+      <h2>교통과 시설</h2>
+      <div><p class="sub2">도시철도역</p><ul class="list" id="stnList"></ul></div>
+      <div><p class="sub2">유치원</p><ul class="list" id="kdList"></ul></div>
+      <p class="fine">역 승하차는 부산교통공사 1~4호선의 2024년 연간 승차+하차를 366일로 나눈 값이고, 다른 노선은 실적이 없어 "정보 없음"입니다. 유치원은 부산시교육청 2026년 명부입니다.</p>
+    </section>
+
+    <section class="panelx card" aria-label="임대료">
+      <h2>임대료 <small id="rentSub"></small></h2>
+      <div class="group"><span class="lab">상가 유형</span><div class="seg" id="rentSeg" role="group" aria-label="상가 유형"></div></div>
+      <div id="rentBody"></div>
+      <p class="fine">상권 평균 임대료이며 가게 한 곳의 월세가 아닙니다. 한국부동산원 임대동향조사의 부산 상권 20여 곳만 있어 2km 안에 상권이 없으면 "근처 상권 없음"으로 나옵니다. 이 값은 점수에 쓰지 않고 정보로만 보여 줍니다.</p>
+    </section>
+
+    <section class="panelx card wide" aria-label="폐업 예측 점수">
+      <h2>폐업 예측 점수 <small>연동 전</small></h2>
+      <div class="placeholder"><b>이 데모는 점수를 계산하지 않습니다.</b> 실제 화면에서는 이 위치와 업종·점포 정보를 챗봇의 <code>/predict</code>로 보내 받은 1년 내 폐업 위험 점수를 여기에 보여 줍니다. 모델은 인허가 연결 점포 기준 AUC 0.65~0.67 수준이라, 점수는 참고용 수치로만 보여 주고 위의 업종 현황·점포 증감과 함께 읽도록 안내합니다.</div>
+      <button class="go" disabled>이 위치로 점수 보기</button>
+    </section>
+  </div>
+
+  <footer class="note">
+    <span>자료: 소상공인시장진흥공단 상가(상권)정보 부산(점포 2026-06, 1년 생존 2024-12 → 2025-12), 부산시 행정동별 생활인구(시간대별 월 평균), 한국부동산원 임대동향조사, 부산교통공사 역별 수송실적, 부산시교육청 유치원 명부.</span>
+    <span>1년 생존율은 2024-12에 등록된 점포가 2025-12에도 등록돼 있는 비율입니다(같은 가게의 번호만 바뀐 경우는 생존으로 보정). 폐업 여부를 직접 확인한 값이 아니라 등록 여부로 본 것입니다.</span>
+    <span>경쟁 강도는 부산의 점포 위치 4,000곳을 표본으로, 같은 반경·같은 업종 점포 수가 이 위치보다 적은 곳의 비율로 5칸을 나눈 것입니다. 칸이 많다는 것은 같은 업종이 몰려 있다는 뜻일 뿐 좋고 나쁨이 아닙니다.</span>
+    <span>경계: vuski/admdongkor 2026-07-01판.</span>
+  </footer>
+</div>
+
+<script>
+const D = __DATA__;
+
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const M = D.meta, CATS = D.cats, GROUPS = M.groups, GCOL = { "외식업": "#d9611e", "소매업": "#2f6fb5", "서비스업": "#b8a000" };
+  const fmt = (n) => Math.round(n).toLocaleString("ko-KR");
+  const pct1 = (r) => (r * 100).toFixed(1) + "%";
+  const sgn = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n));
+  const sgnp = (r) => (r >= 0 ? "+" : "−") + Math.abs(r * 100).toFixed(1) + "%";
+  const mfmt = (n) => (n >= 10000 ? (n / 10000).toFixed(1) + "만" : fmt(n));
+  const GIDX = GROUPS.map((g) => CATS.map((c, i) => (c.g === g ? i : -1)).filter((i) => i >= 0));
+  const st = { lon: 0, lat: 0, r: 1000, grp: "all", cat: null, rent: "소규모 상가", hour: 14, src: "dong" };
+
+  // ---------- 점포 레이어 (uint16 좌표 + 격자 색인) ----------
+  const b64 = (s) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+  const CELL = 0.005;
+  function layer(o) {
+    const X = new Uint16Array(b64(o.x).buffer), Y = new Uint16Array(b64(o.y).buffer), C = b64(o.c), n = X.length;
+    const nx = Math.ceil(0.7 / CELL) + 1, ny = Math.ceil(0.7 / CELL) + 1, cid = new Int32Array(n), start = new Int32Array(nx * ny + 1);
+    for (let i = 0; i < n; i++) { cid[i] = Math.floor((X[i] * M.res) / CELL) * ny + Math.floor((Y[i] * M.res) / CELL); start[cid[i] + 1]++; }
+    for (let i = 0; i < nx * ny; i++) start[i + 1] += start[i];
+    const fill = start.slice(0, -1), order = new Int32Array(n);
+    for (let i = 0; i < n; i++) order[fill[cid[i]]++] = i;
+    return { X, Y, C, n, nx, ny, start, order };
+  }
+  const STORES = layer(D.stores), SURV = layer(D.surv);
+  const mx = (lat) => 111320 * Math.cos((lat * Math.PI) / 180), MY = 110574;
+  function query(L, lon, lat, r) {
+    const dLon = r / mx(lat), dLat = r / MY, out = [];
+    const i0 = Math.max(0, Math.floor((lon - dLon - M.lon0) / CELL)), i1 = Math.min(L.nx - 1, Math.floor((lon + dLon - M.lon0) / CELL));
+    const j0 = Math.max(0, Math.floor((lat - dLat - M.lat0) / CELL)), j1 = Math.min(L.ny - 1, Math.floor((lat + dLat - M.lat0) / CELL));
+    const kx = mx(lat), r2 = r * r;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const c = i * L.ny + j;
+      for (let p = L.start[c]; p < L.start[c + 1]; p++) {
+        const k = L.order[p], dx = (M.lon0 + L.X[k] * M.res - lon) * kx, dy = (M.lat0 + L.Y[k] * M.res - lat) * MY;
+        if (dx * dx + dy * dy <= r2) out.push(k);
+      }
+    }
+    return out;
+  }
+  const lonOf = (L, k) => M.lon0 + L.X[k] * M.res, latOf = (L, k) => M.lat0 + L.Y[k] * M.res;
+
+  // ---------- 지도 ----------
+  const SC = 10000, NS = "http://www.w3.org/2000/svg";
+  let lon0 = 0, lat0 = 0, minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  { let sl = 0, sa = 0, n = 0; for (const f of D.geo) for (const r of f.r) for (const p of r) { sl += p[0]; sa += p[1]; n++; } lon0 = sl / n; lat0 = sa / n; }
+  const kx0 = Math.cos((lat0 * Math.PI) / 180), UPM = SC / 111000;
+  const proj = (lon, lat) => [(lon - lon0) * kx0 * SC, -(lat - lat0) * SC];
+  const unproj = (x, y) => [x / (kx0 * SC) + lon0, -y / SC + lat0];
+  const svg = $("map"), g = $("g");
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const DONGPATH = new Map();
+  const bbox = new Map(); // 구획별 경계 상자(점 찾기용)와 행정동 이름 위치
+  const AREA = {};
+  for (const f of D.geo) {
+    let d = "", x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const ring of f.r) {
+      ring.forEach((p, i) => { const [x, y] = proj(p[0], p[1]); minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); d += (i ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1); });
+      d += "Z";
+    }
+    const pe = mk("path", { d, class: "dong", "fill-rule": "evenodd" }, g); (DONGPATH.get(f.c) || DONGPATH.set(f.c, []).get(f.c)).push(pe);
+    f.b = [x0, x1, y0, y1];
+    AREA[f.c] = (AREA[f.c] || 0) + f.a;
+  }
+  const VB = [minX - 40, minY - 40, maxX - minX + 80, maxY - minY + 80];
+  svg.setAttribute("viewBox", VB.join(" "));
+  const labelLayer = mk("g", {}, g), stnLayer = mk("g", {}, g), dotLayer = mk("g", { class: "dots" }, g), overLayer = mk("g", {}, g);
+  // 행정동 이름 (큰 조각의 중심에)
+  const dongLab = {};
+  for (const f of D.geo) { const w = (f.b[1] - f.b[0]) * (f.b[3] - f.b[2]); if (!dongLab[f.c] || w > dongLab[f.c].w) dongLab[f.c] = { w, lon: (f.b[0] + f.b[1]) / 2, lat: (f.b[2] + f.b[3]) / 2 }; }
+  const dongTexts = [];
+  for (const c in dongLab) { const [x, y] = proj(dongLab[c].lon, dongLab[c].lat), t = mk("text", { x, y, "text-anchor": "middle" }, labelLayer); t.textContent = (D.flow[c] || {}).d || ""; dongTexts.push(t); }
+  const stnD = D.stations.map((s) => { const [x, y] = proj(s.lon, s.lat); return "M" + x.toFixed(1) + "," + y.toFixed(1) + "h0"; }).join("");
+  mk("path", { class: "stn halo", style: "stroke-width:13px", d: stnD }, stnLayer); mk("path", { class: "stn", style: "stroke-width:8px", d: stnD }, stnLayer);
+  const stnTexts = mk("g", {}, stnLayer);
+  const dotPaths = GROUPS.map((gn) => mk("path", { style: "stroke:" + GCOL[gn] + ";stroke-width:4.2px" }, dotLayer));
+  const hiPath = mk("path", { style: "stroke:#0e3429;stroke-width:8px" }, dotLayer), hiPath2 = mk("path", { style: "stroke-width:5.6px;stroke:none" }, dotLayer);
+  const circEl = mk("circle", { class: "circ" }, overLayer), pinEl = mk("circle", { class: "pin" }, overLayer);
+
+  const view = { k: 1, x: 0, y: 0 }, MAXK = 160;
+  const pxu = () => svg.getScreenCTM().a;
+  const toVB = (cx, cy) => { const p = new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; };
+  function applyView() {
+    g.setAttribute("transform", "translate(" + view.x + " " + view.y + ") scale(" + view.k + ")");
+    const u = pxu() * view.k;
+    pinEl.setAttribute("r", (6 / u).toFixed(3));
+    const show = view.k >= 5;
+    dongTexts.forEach((t) => { t.style.display = show ? "" : "none"; t.setAttribute("font-size", (11 / u).toFixed(3)); t.setAttribute("stroke-width", (3 / u).toFixed(3)); });
+    stnTexts.querySelectorAll("text").forEach((t) => { t.setAttribute("font-size", (11 / u).toFixed(3)); t.setAttribute("stroke-width", (3 / u).toFixed(3)); });
+  }
+  function zoomAt(cx, cy, f) {
+    const k2 = Math.max(1, Math.min(MAXK, view.k * f)), [px, py] = toVB(cx, cy), r = k2 / view.k;
+    view.x = px - (px - view.x) * r; view.y = py - (py - view.y) * r; view.k = k2;
+    if (view.k === 1) { view.x = 0; view.y = 0; }
+    applyView();
+  }
+  function fit() {
+    const rect = svg.getBoundingClientRect(), s = Math.min(rect.width / VB[2], rect.height / VB[3]);
+    const [cx, cy] = proj(st.lon, st.lat), ru = st.r * UPM;
+    const k = Math.max(1, Math.min(MAXK, Math.min(rect.width, rect.height) / s / (2 * ru * 1.2)));
+    view.k = k; view.x = VB[0] + VB[2] / 2 - k * cx; view.y = VB[1] + VB[3] / 2 - k * cy;
+    applyView();
+  }
+  svg.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+  const ctr = () => { const r = svg.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  $("zin").onclick = () => zoomAt(...ctr(), 1.6);
+  $("zout").onclick = () => zoomAt(...ctr(), 1 / 1.6);
+  $("zfit").onclick = fit;
+  $("zreset").onclick = () => { view.k = 1; view.x = 0; view.y = 0; applyView(); };
+  const ptrs = new Map();
+  let moved = 0, lastPinch = 0;
+  svg.addEventListener("pointerdown", (e) => { ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; lastPinch = 0; svg.classList.add("drag"); });
+  window.addEventListener("pointermove", (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 1) {
+      moved += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
+      if (moved > 5) { const a = toVB(prev[0], prev[1]), b = toVB(e.clientX, e.clientY); view.x += b[0] - a[0]; view.y += b[1] - a[1]; applyView(); }
+    } else if (ptrs.size === 2) {
+      moved += 10;
+      const [p, q] = [...ptrs.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (lastPinch) zoomAt((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, d / lastPinch);
+      lastPinch = d;
+    }
+  });
+  const endPtr = (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (!ptrs.size) {
+      svg.classList.remove("drag");
+      if (moved <= 5 && e.type === "pointerup" && svg.contains(e.target)) {
+        const [vx, vy] = toVB(e.clientX, e.clientY), [lo, la] = unproj((vx - view.x) / view.k, (vy - view.y) / view.k);
+        st.lon = lo; st.lat = la; st.src = "map"; update(false); syncSel(A.code);
+      }
+    }
+    lastPinch = 0;
+  };
+  window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
+
+  // ---------- 행정동 찾기, 반경과 겹치는 면적 ----------
+  function inRing(x, y, ring) { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  function dongAt(lon, lat) {
+    for (const f of D.geo) {
+      if (lon < f.b[0] || lon > f.b[1] || lat < f.b[2] || lat > f.b[3]) continue;
+      let c = false; for (const ring of f.r) if (inRing(lon, lat, ring)) c = !c;
+      if (c) return f.c;
+    }
+    return null;
+  }
+  function overlap(lon, lat, r) { // 반경 안 격자점을 행정동에 배정 -> {code: 반경 면적 중 그 동의 비율}
+    const N = 11, kx = mx(lat), pts = {}; let tot = 0;
+    for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) {
+      const dx = (i / N) * r, dy = (j / N) * r; if (dx * dx + dy * dy > r * r) continue;
+      tot++; const c = dongAt(lon + dx / kx, lat + dy / MY); if (c) pts[c] = (pts[c] || 0) + 1;
+    }
+    const out = {};
+    for (const c in pts) out[c] = { share: pts[c] / tot, frac: Math.min(1, ((pts[c] / tot) * Math.PI * r * r) / AREA[c]) };
+    return out;
+  }
+
+  // ---------- 분석 ----------
+  const inScope = (c) => (st.cat != null ? c === st.cat : st.grp === "all" || CATS[c].g === st.grp);
+  const survOf = (key) => D.busan_surv[key] || null;
+  const scopeKey = () => (st.cat != null ? CATS[st.cat].n : st.grp);
+  const scopeLabel = () => (st.cat != null ? CATS[st.cat].n : st.grp === "all" ? "전체 업종" : st.grp);
+  function rankOf(key, count) { const cuts = (D.cuts[String(st.r)] || {})[key]; if (!cuts) return null; let n = 0; for (const c of cuts) if (c < count) n++; return n / (cuts.length - 1); }
+  const blocks = (rank, count) => { const k = count === 0 || rank == null ? 0 : Math.min(5, Math.max(1, Math.ceil(rank * 5))); return '<span class="blk" aria-label="' + k + '칸">' + [1, 2, 3, 4, 5].map((i) => "<i" + (i <= k ? ' class="on"' : "") + "></i>").join("") + "</span>"; };
+  let A = null;
+  function analyze() {
+    const idx = query(STORES, st.lon, st.lat, st.r), sidx = query(SURV, st.lon, st.lat, st.r);
+    const counts = new Int32Array(CATS.length), scnt = new Int32Array(CATS.length), ssur = new Int32Array(CATS.length);
+    for (const k of idx) counts[STORES.C[k]]++;
+    for (const k of sidx) { const c = SURV.C[k] & 127; scnt[c]++; ssur[c] += SURV.C[k] >> 7; }
+    const gcount = GROUPS.map((_, gi) => GIDX[gi].reduce((s, c) => s + counts[c], 0));
+    let sc = 0, sn = 0, ss = 0;
+    for (let c = 0; c < CATS.length; c++) if (inScope(c)) { sc += counts[c]; sn += scnt[c]; ss += ssur[c]; }
+    const code = dongAt(st.lon, st.lat), ov = overlap(st.lon, st.lat, st.r);
+    A = { idx, counts, scnt, ssur, gcount, total: idx.length, sc, sn, ss, code, ov };
+  }
+
+  // ---------- 그리기: 지도 ----------
+  function drawMap() {
+    for (const [c, els] of DONGPATH) els.forEach((e) => { const on = c === A.code; e.classList.toggle("sel", on); if (on) g.insertBefore(e, labelLayer); });
+    const [cx, cy] = proj(st.lon, st.lat);
+    circEl.setAttribute("cx", cx); circEl.setAttribute("cy", cy); circEl.setAttribute("r", (st.r * UPM).toFixed(2));
+    pinEl.setAttribute("cx", cx); pinEl.setAttribute("cy", cy);
+    const ds = GROUPS.map(() => []), hi = [];
+    for (const k of A.idx) {
+      const c = STORES.C[k]; if (st.grp !== "all" && CATS[c].g !== st.grp) continue;
+      const [x, y] = proj(lonOf(STORES, k), latOf(STORES, k)), seg = "M" + x.toFixed(1) + "," + y.toFixed(1) + "h0";
+      ds[GROUPS.indexOf(CATS[c].g)].push(seg);
+      if (st.cat === c) hi.push(seg);
+    }
+    dotPaths.forEach((p, i) => { p.setAttribute("d", ds[i].join("")); p.setAttribute("opacity", st.cat != null ? 0.22 : 0.85); });
+    hiPath.setAttribute("d", hi.join("")); hiPath2.setAttribute("d", hi.join(""));
+    hiPath2.style.stroke = st.cat != null ? GCOL[CATS[st.cat].g] : "none";
+    // 반경 근처 역 이름
+    stnTexts.innerHTML = "";
+    for (const s of D.stations) {
+      const d = Math.hypot((s.lon - st.lon) * mx(st.lat), (s.lat - st.lat) * MY);
+      if (d > st.r + 500) continue;
+      const [x, y] = proj(s.lon, s.lat), t = mk("text", { x, y: y - 4 / (pxu() * view.k), "text-anchor": "middle", class: "stl" }, stnTexts); t.textContent = s.n;
+    }
+    $("legRow").innerHTML = GROUPS.map((gn, i) => '<span><i style="background:' + GCOL[gn] + '"></i>' + gn + " " + fmt(A.gcount[i]) + "곳</span>").join("") + '<span><i class="sq"></i>도시철도역</span><span><i style="border:2px dotted var(--accent);background:transparent"></i>반경 ' + (st.r >= 1000 ? st.r / 1000 + "km" : st.r + "m") + "</span>";
+    applyView();
+  }
+
+  // ---------- 그리기: 요약 ----------
+  const rlab = () => (st.r >= 1000 ? st.r / 1000 + "km" : st.r + "m");
+  function popSum(month) {
+    const out = { resident: new Array(24).fill(0), worker: new Array(24).fill(0), visitor: new Array(24).fill(0) };
+    for (const c in A.ov) { const f = D.flow[c]; if (!f || !f[month]) continue; for (const k in out) for (let h = 0; h < 24; h++) out[k][h] += f[month][k][h] * A.ov[c].frac; }
+    return out;
+  }
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  function drawSummary() {
+    const f = D.flow[A.code];
+    $("sGu").textContent = f ? f.g : "부산광역시 밖(또는 경계 밖)";
+    $("sName").textContent = f ? f.d : "행정동 없음";
+    $("sLoc").textContent = st.lat.toFixed(5) + ", " + st.lon.toFixed(5) + " · 반경 " + rlab() + (st.src === "dong" ? " · 행정동 안 점포 위치의 중앙" : " · 지도에서 고른 위치");
+    $("scopeLine").innerHTML = "아래 수치의 업종 범위: <b>" + scopeLabel() + "</b>";
+    const bs = survOf(scopeKey()), rate = A.sn ? A.ss / A.sn : null;
+    let survDD = "–";
+    if (A.sn >= 30) { const diff = rate - bs[1]; survDD = pct1(rate) + "<small> 부산 " + pct1(bs[1]) + " · 표본 " + fmt(A.sn) + "곳</small>"; }
+    else survDD = "표본 적음<small> " + fmt(A.sn) + "곳(30곳 미만)</small>";
+    const pop = popSum(M.flow_months[0]);
+    $("sStats").innerHTML =
+      '<div class="stat"><dt>점포 수 (' + scopeLabel() + ")</dt><dd>" + fmt(A.sc) + "<small>곳</small></dd></div>" +
+      '<div class="stat"><dt>점포 밀도</dt><dd>' + fmt(A.sc / ((Math.PI * st.r * st.r) / 1e6)) + "<small>곳/㎢</small></dd></div>" +
+      '<div class="stat" style="grid-column:1/-1"><dt>1년 생존율 · ' + D.meta.survival + " (등록 유지 비율)</dt><dd class='sm'>" + survDD + "</dd></div>" +
+      '<div class="stat"><dt>거주 인구 (추정)</dt><dd class="sm">' + mfmt(mean(pop.resident)) + "<small>명</small></dd></div>" +
+      '<div class="stat"><dt>직장 인구 (추정)</dt><dd class="sm">' + mfmt(mean(pop.worker)) + "<small>명</small></dd></div>";
+  }
+
+  // ---------- 그리기: 업종 현황 ----------
+  function drawIndustry() {
+    const rows = [];
+    for (let c = 0; c < CATS.length; c++) if (A.counts[c] > 0 && (st.grp === "all" || CATS[c].g === st.grp)) rows.push(c);
+    rows.sort((a, b) => A.counts[b] - A.counts[a]);
+    const top = rows.slice(0, 12), shown = top.reduce((s, c) => s + A.counts[c], 0), totalScope = rows.reduce((s, c) => s + A.counts[c], 0);
+    $("indSub").textContent = "반경 " + rlab() + " · " + (st.grp === "all" ? "전체 업종" : st.grp) + " " + fmt(totalScope) + "곳";
+    $("indNote").textContent = "업종(중분류)을 누르면 지도에서 그 업종만 진하게 보이고, 위쪽 요약의 점포 수·생존율이 그 업종 기준으로 바뀝니다. 다시 누르면 풀립니다.";
+    const head = "<tr><th>업종</th><th class='r'>점포 수</th><th class='r'>비중</th><th>경쟁 강도</th><th class='r'>1년 생존율</th></tr>";
+    $("indTbl").innerHTML = head + top.map((c) => {
+      const n = A.counts[c], rk = rankOf(CATS[c].n, n), bs = D.busan_surv[CATS[c].n];
+      const sv = A.scnt[c] >= 30 ? pct1(A.ssur[c] / A.scnt[c]) + ' <span class="ex">(부산 ' + pct1(bs[1]) + ")</span>" : '<span class="ex">표본 적음 (' + A.scnt[c] + "곳)</span>";
+      return '<tr class="row' + (st.cat === c ? " on" : "") + '"><td><button data-c="' + c + '"><span class="dot" style="background:' + GCOL[CATS[c].g] + '"></span>' + CATS[c].n + "</button></td><td class='r'><button data-c='" + c + "'>" + fmt(n) + "</button></td><td class='r'><button data-c='" + c + "'>" + (n / totalScope * 100).toFixed(1) + "%</button></td><td><button data-c='" + c + "'>" + blocks(rk, n) + ' <span class="ex">' + (rk == null ? "" : "상위 " + Math.max(5, Math.round((1 - rk) * 20) * 5) + "%") + "</span></button></td><td class='r'><button data-c='" + c + "'>" + sv + "</button></td></tr>";
+    }).join("") + (rows.length > top.length ? "<tr><td colspan='5'><span class='ex'>그 밖의 업종 " + (rows.length - top.length) + "개 " + fmt(totalScope - shown) + "곳은 생략했습니다.</span></td></tr>" : "");
+    $("indFine").textContent = "경쟁 강도의 \"상위 n%\"는 부산 점포 위치 " + fmt(M.sample) + "곳 표본 중 같은 반경에서 같은 업종이 이 위치보다 많은 곳의 비율입니다. 1년 생존율은 점포가 30곳 이상일 때만 보여 주며, 업종마다 폐업 양상이 달라 부산 같은 업종 평균과 비교해서 봅니다.";
+  }
+  $("indTbl").addEventListener("click", (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; const c = Number(b.dataset.c); st.cat = st.cat === c ? null : c; refreshCat(); drawMap(); drawSummary(); drawIndustry(); drawTrend(); });
+  function refreshCat() {
+    const b = $("catBadge");
+    if (st.cat == null) b.style.display = "none"; else { b.style.display = ""; b.textContent = "선택 업종: " + CATS[st.cat].n + " (표의 같은 줄을 누르면 해제)"; }
+  }
+
+  // ---------- 그리기: 생활인구 ----------
+  const SER = [["resident", "var(--accent)"], ["worker", "var(--g1)"], ["visitor", "var(--g2)"]];
+  const SERN = { resident: "거주", worker: "직장", visitor: "방문" };
+  let pop = null, popPrev = null;
+  function drawPop() {
+    pop = popSum(M.flow_months[0]); popPrev = popSum(M.flow_months[1]);
+    const mm = (s) => s.slice(0, 4) + "-" + s.slice(4);
+    $("popSub").textContent = mm(M.flow_months[0]) + " · 반경 " + rlab();
+    const covered = Object.values(A.ov).reduce((s, o) => s + o.share, 0);
+    $("popNote").textContent = "반경이 걸친 행정동 " + Object.keys(A.ov).filter((c) => D.flow[c]).length + "곳의 인구를 겹치는 면적 비율로 나눠 더한 추정치입니다" + (covered < 0.98 ? " (반경의 " + Math.round((1 - covered) * 100) + "%는 바다·경계 밖이라 제외)" : "") + ".";
+    drawPopRead(); drawPopChart();
+  }
+  function drawPopRead() {
+    const h = st.hour;
+    $("popRead").innerHTML = SER.map(([k]) => {
+      const m = mean(pop[k]), pm = mean(popPrev[k]), yoy = pm ? m / pm - 1 : null;
+      return '<div class="stat"><dt>' + SERN[k] + " · 24시간 평균</dt><dd class='sm'>" + mfmt(m) + '<small>명</small></dd><div class="ex" style="margin-top:4px">' + h + "시 " + mfmt(pop[k][h]) + "명" + (yoy == null ? "" : " · 1년 전 같은 달 " + sgnp(yoy)) + "</div></div>";
+    }).join("");
+  }
+  function drawPopChart() {
+    const W = 320, H = 190, L = 40, R = 12, T = 14, B = 26, all = SER.flatMap(([k]) => pop[k]), mxv = Math.max(1, ...all) * 1.08;
+    const X = (h) => L + ((W - L - R) * h) / 23, Y = (v) => T + (H - T - B) * (1 - v / mxv);
+    let out = "";
+    for (const v of [0, mxv / 2, mxv]) out += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text x="' + (L - 6) + '" y="' + (Y(v) + 3) + '" text-anchor="end">' + mfmt(v) + "</text>";
+    for (const h of [0, 6, 12, 18, 23]) out += '<text x="' + X(h) + '" y="' + (H - 8) + '" text-anchor="middle">' + h + "시</text>";
+    for (const [k, col] of SER) out += '<path d="' + pop[k].map((v, h) => (h ? "L" : "M") + X(h).toFixed(1) + "," + Y(v).toFixed(1)).join("") + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>';
+    out += '<line class="now" x1="' + X(st.hour) + '" x2="' + X(st.hour) + '" y1="' + T + '" y2="' + (H - B) + '"/>';
+    for (const [k, col] of SER) out += '<circle cx="' + X(st.hour) + '" cy="' + Y(pop[k][st.hour]) + '" r="4" fill="' + col + '" stroke="var(--bg)" stroke-width="2"/>';
+    $("popChart").innerHTML = out;
+  }
+  (function () {
+    const c = $("popChart"); let down = false;
+    const set = (e) => { const r = c.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * 320; st.hour = Math.max(0, Math.min(23, Math.round(((x - 40) / (320 - 40 - 12)) * 23))); drawPopRead(); drawPopChart(); };
+    c.addEventListener("pointerdown", (e) => { down = true; c.setPointerCapture(e.pointerId); set(e); });
+    c.addEventListener("pointermove", (e) => { if (down) set(e); });
+    c.addEventListener("pointerup", () => { down = false; }); c.addEventListener("pointercancel", () => { down = false; });
+  })();
+
+  // ---------- 그리기: 점포 증감 (행정동 기준) ----------
+  function drawTrend() {
+    const f = D.flow[A.code], tr = A.code && D.trend[A.code], key = st.cat != null ? CATS[st.cat].g : st.grp;
+    $("trSub").textContent = (f ? f.d : "–") + " · 행정동 기준";
+    $("trNote").textContent = "이 위치가 속한 행정동의 " + D.trend_meta.from.slice(0, 4) + "-" + D.trend_meta.from.slice(4) + " → " + D.trend_meta.to.slice(0, 4) + "-" + D.trend_meta.to.slice(4) + " 점포 변화입니다. 반경이 아니라 행정동 단위입니다." + (st.cat != null ? " 업종은 선택한 업종이 속한 그룹(" + key + ")으로 보여 줍니다." : "");
+    const w = tr && tr[key];
+    if (!w) { $("trStats").innerHTML = '<div class="stat" style="grid-column:1/-1"><dt>데이터 없음</dt><dd class="sm">이 동의 증감 값이 없습니다</dd></div>'; $("trFine").textContent = ""; return; }
+    const [N, a, d] = w, net = a - d;
+    $("trStats").innerHTML =
+      '<div class="stat"><dt>시작 점포 수</dt><dd class="sm">' + fmt(N) + "<small>곳</small></dd></div>" +
+      '<div class="stat"><dt>순증감</dt><dd class="sm ' + (net > 0 ? "pos" : net < 0 ? "neg" : "") + '">' + sgn(net) + "<small>곳 " + (N >= D.trend_meta.min ? "(" + sgnp(net / N) + ")" : "") + "</small></dd></div>" +
+      '<div class="stat"><dt>새로 생긴 점포</dt><dd class="sm">' + fmt(a) + "<small>곳</small></dd></div>" +
+      '<div class="stat"><dt>없어진 점포</dt><dd class="sm">' + fmt(d) + "<small>곳</small></dd></div>";
+    $("trFine").textContent = (N < D.trend_meta.min ? "점포가 " + D.trend_meta.min + "곳 미만이라 비율은 보여 주지 않습니다. " : "") + "점포 증감은 이듬해 순위가 이어지는 정도가 약해(순위 상관 평균 +0.24) 등급을 붙이지 않고 수치만 보여 줍니다. 앞으로 뜬다·진다를 뜻하지 않습니다.";
+  }
+
+  // ---------- 그리기: 교통과 시설 ----------
+  function drawFacilities() {
+    const kx = mx(st.lat), dist = (lo, la) => Math.hypot((lo - st.lon) * kx, (la - st.lat) * MY);
+    const stn = D.stations.map((s) => [s, dist(s.lon, s.lat)]).sort((a, b) => a[1] - b[1]), inR = stn.filter((x) => x[1] <= st.r);
+    const stShow = (inR.length ? inR : stn.slice(0, 3)).slice(0, 6);
+    $("stnList").innerHTML = (inR.length ? "" : '<li><span>반경 안에 역이 없어 가장 가까운 역을 보여 줍니다</span><span></span></li>') + stShow.map(([s, d]) =>
+      "<li><span><b>" + s.n + "</b> <span class='ex'>" + s.l.join("·") + "</span></span><span class='v'>" + Math.round(d) + "m · " + (s.d == null ? "승하차 정보 없음" : "일 평균 " + fmt(s.d) + "명") + "</span></li>").join("");
+    const kd = D.kinder.map((k) => [k, dist(k[2], k[3])]).sort((a, b) => a[1] - b[1]), kin = kd.filter((x) => x[1] <= st.r);
+    $("kdList").innerHTML = '<li><span><b>반경 ' + rlab() + " 안 " + kin.length + "곳</b></span><span></span></li>" + kd.slice(0, 4).map(([k, d]) => "<li><span>" + k[0] + " <span class='ex'>" + k[1] + "</span></span><span class='v'>" + Math.round(d) + "m</span></li>").join("");
+  }
+
+  // ---------- 그리기: 임대료 ----------
+  const R = D.rent, RQ = R.meta.quarters;
+  const rq = (t) => { const b = R.busan[t]; for (let i = b.length - 1; i >= 0; i--) if (b[i] != null) return i; return RQ.length - 1; };
+  function drawRent() {
+    const t = st.rent, qi = rq(t), ql = RQ[qi].slice(0, 4) + "년 " + RQ[qi].slice(5) + "분기";
+    $("rentSub").textContent = ql + " · 천원/㎡";
+    const ok = R.areas.filter((a) => a.lat != null && a.types[t] && a.types[t][qi] != null);
+    const kx = mx(st.lat), ds = ok.map((a) => [a, Math.hypot((a.lon - st.lon) * kx, (a.lat - st.lat) * MY)]).sort((p, q) => p[1] - q[1]);
+    if (!ds.length) { $("rentBody").innerHTML = '<div class="placeholder">이 유형은 값이 있는 상권이 없습니다.</div>'; return; }
+    const [a, d] = ds[0];
+    if (d > R.meta.near_limit_m) { $("rentBody").innerHTML = '<div class="placeholder"><b>근처 상권 없음</b> · 가장 가까운 ' + a.name + "까지 " + (d / 1000).toFixed(1) + "km (기준 " + R.meta.near_limit_m / 1000 + "km)</div>"; return; }
+    const v = a.types[t][qi], b = R.busan[t][qi], p = qi >= 4 ? a.types[t][qi - 4] : null;
+    $("rentBody").innerHTML = '<p><b>' + a.name + "</b> · 이 위치에서 " + Math.round(d) + "m</p><dl class='stats' style='margin-top:8px'>" +
+      '<div class="stat" style="grid-column:1/-1"><dt>임대료 · 상권 평균 (가게 한 곳의 월세가 아님)</dt><dd>' + v.toFixed(1) + "<small> 천원/㎡</small></dd></div>" +
+      '<div class="stat"><dt>부산 평균 대비</dt><dd class="sm ' + (v > b ? "pos" : v < b ? "neg" : "") + '">×' + (v / b).toFixed(2) + "<small> (" + b.toFixed(1) + ")</small></dd></div>" +
+      '<div class="stat"><dt>1년 전 대비</dt><dd class="sm ' + (p ? (v > p ? "pos" : v < p ? "neg" : "") : "") + '">' + (p ? sgnp(v / p - 1) : "–") + "</dd></div></dl>";
+  }
+  $("rentSeg").innerHTML = R.meta.types.map((t) => '<button data-v="' + t + '" aria-pressed="' + (t === st.rent) + '">' + t.replace(" 상가", "") + "</button>").join("");
+  $("rentSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; st.rent = b.dataset.v; $("rentSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); drawRent(); });
+
+  // ---------- 조작 ----------
+  function update(refit) { analyze(); drawMap(); drawSummary(); drawIndustry(); drawPop(); drawTrend(); drawFacilities(); drawRent(); if (refit) fit(); }
+  // ---------- 행정동 선택 ----------
+  const DONGS = Object.entries(D.flow).map(([c, f]) => ({ c, g: f.g, d: f.d }));
+  const GUS = [...new Set(DONGS.map((x) => x.g))].sort((a, b) => a.localeCompare(b, "ko"));
+  const byName = (a, b) => a.d.localeCompare(b.d, "ko", { numeric: true });
+  function fillDong(gu, code) { $("dongSel").innerHTML = DONGS.filter((x) => x.g === gu).sort(byName).map((x) => '<option value="' + x.c + '">' + x.d + "</option>").join(""); if (code) $("dongSel").value = code; }
+  function syncSel(code) { const f = D.flow[code]; if (!f) return; $("guSel").value = f.g; fillDong(f.g, code); }
+  function inDong(code, lon, lat) {
+    for (const f of D.geo) {
+      if (f.c !== code || lon < f.b[0] || lon > f.b[1] || lat < f.b[2] || lat > f.b[3]) continue;
+      let k = false; for (const ring of f.r) if (inRing(lon, lat, ring)) k = !k;
+      if (k) return true;
+    }
+    return false;
+  }
+  function dongCenter(code) { // 동 안 점포 좌표의 중앙값에 가장 가까운 점포 위치(경계 상자 중심은 바다·산에 떨어질 수 있다)
+    const b = [1e9, -1e9, 1e9, -1e9];
+    for (const f of D.geo) if (f.c === code) { b[0] = Math.min(b[0], f.b[0]); b[1] = Math.max(b[1], f.b[1]); b[2] = Math.min(b[2], f.b[2]); b[3] = Math.max(b[3], f.b[3]); }
+    const L = STORES, pts = [];
+    const i0 = Math.max(0, Math.floor((b[0] - M.lon0) / CELL)), i1 = Math.min(L.nx - 1, Math.floor((b[1] - M.lon0) / CELL));
+    const j0 = Math.max(0, Math.floor((b[2] - M.lat0) / CELL)), j1 = Math.min(L.ny - 1, Math.floor((b[3] - M.lat0) / CELL));
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const c = i * L.ny + j;
+      for (let p = L.start[c]; p < L.start[c + 1]; p++) { const k = L.order[p], lo = lonOf(L, k), la = latOf(L, k); if (inDong(code, lo, la)) pts.push([lo, la]); }
+    }
+    if (!pts.length) return [dongLab[code].lon, dongLab[code].lat];
+    const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1], ml = med(pts.map((q) => q[0])), mt = med(pts.map((q) => q[1]));
+    return pts.reduce((best, q) => (Math.hypot((q[0] - ml) * mx(mt), (q[1] - mt) * MY) < Math.hypot((best[0] - ml) * mx(mt), (best[1] - mt) * MY) ? q : best));
+  }
+  function pickDong(code, refit) { const c = dongCenter(code); st.lon = c[0]; st.lat = c[1]; st.src = "dong"; update(refit); }
+  $("guSel").innerHTML = GUS.map((x) => "<option>" + x + "</option>").join("");
+  $("guSel").addEventListener("change", (e) => { fillDong(e.target.value); pickDong($("dongSel").value, true); });
+  $("dongSel").addEventListener("change", (e) => pickDong(e.target.value, true));
+  $("radSeg").innerHTML = M.radii.map((r) => '<button data-v="' + r + '" aria-pressed="' + (r === st.r) + '">' + (r >= 1000 ? r / 1000 + "km" : r + "m") + "</button>").join("");
+  $("radSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; st.r = Number(b.dataset.v); $("radSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); update(true); });
+  $("grpSeg").innerHTML = [["all", "전체"]].concat(GROUPS.map((x) => [x, x])).map(([k, t]) => '<button data-v="' + k + '" aria-pressed="' + (k === st.grp) + '">' + t + "</button>").join("");
+  $("grpSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.grp = b.dataset.v; if (st.cat != null && st.grp !== "all" && CATS[st.cat].g !== st.grp) st.cat = null;
+    $("grpSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); refreshCat(); update(false);
+  });
+  window.addEventListener("resize", () => applyView());
+
+  // 주소 해시로 시작 상태를 정할 수 있다: #d=남구/대연1동&r=500&g=외식업
+  const hp = new URLSearchParams(decodeURIComponent(location.hash.slice(1))), [hg, hd] = (hp.get("d") || "남구/대연1동").split("/");
+  const start = DONGS.find((x) => x.g === hg && x.d === hd) || DONGS[0];
+  syncSel(start.c);
+  if (M.radii.includes(Number(hp.get("r")))) { st.r = Number(hp.get("r")); $("radSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === String(st.r) ? "true" : "false")); }
+  if (GROUPS.includes(hp.get("g"))) { st.grp = hp.get("g"); $("grpSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === st.grp ? "true" : "false")); }
+  { const c = dongCenter(start.c); st.lon = c[0]; st.lat = c[1]; }
+  refreshCat(); update(true);
+})();
+</script>
+</body>
+</html>
