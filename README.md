@@ -106,7 +106,7 @@ python demo_questions.py [--all-years]     # 발표 데모 질문 6개를 버전
 python model_cards.py          # 버전별 피처·주의사항·성능 정리(xgboost 필요) -> docs/data/models/{버전}.md, README.md
 python license_history_features.py  # 인허가 기반 자리 장기 이력·주변 동종 흐름 (효과 없음, 기록용)
 python license_catalog.py      # (선택) data/raw/license 전체 카탈로그 -> docs/data/license_catalog.md
-python export_supabase.py      # Supabase 적재용 CSV -> data/interim/supabase/ (스키마: docs/data/supabase_schema.sql)
+python export_supabase.py      # Supabase 적재용 CSV (부산·서울) -> data/interim/supabase_busan_seoul/ (스키마: docs/data/supabase_schema.sql)
 python serving_features.py --validate   # 서비스용 피처 계산이 학습 parquet과 일치하는지, 저장된 모델 예측까지 검증 (가이드: docs/data/serving_guide.md)
 python serving_features.py 전포동 카페   # 동 이름 -> 격자별 피처 (백엔드 /predict 입력용, 모듈로 import해서 사용)
 python new_openings.py         # 신규개업 여부 + docs/data/population_report.md

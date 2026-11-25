@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>상권 임대료 지도</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,600&display=swap" rel="stylesheet">
+<style>
+/*__BASE_CSS__*/
+/* 이 페이지에서 더하는 스타일 */
+.notice { padding: 12px 20px; display: flex; flex-direction: column; gap: 4px; border-color: #e2b25a; background: #fff6df; }
+.notice p { margin: 0; font-size: 13px; color: #5c4300; }
+.notice b { color: #3d2d00; }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-family: var(--mono); font-size: 10px; letter-spacing: .04em; border: 1px solid var(--line); color: var(--muted); background: color-mix(in srgb, var(--surface) 80%, transparent); }
+.badge.warn { color: #8a5a00; border-color: #e2b25a; background: #fff3d6; }
+svg.map path { fill: #f1eee4; }
+svg.map path.sel, svg.map path.hov { stroke: var(--border); stroke-width: 0.6px; }
+svg.map circle { stroke: #6b7486; stroke-width: 1px; vector-effect: non-scaling-stroke; cursor: pointer; fill-opacity: .88; }
+svg.map circle.na { fill: #f1eee4; stroke: #8d97a8; stroke-dasharray: 3 2; fill-opacity: 1; }
+svg.map circle.sel { stroke: var(--ink); stroke-width: 3px; }
+svg.map .pin { fill: var(--ink); stroke: #fff; stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none; }
+svg.map .link { stroke: var(--ink); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; fill: none; }
+.legend .row { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: flex-end; }
+.legend .sizes { display: flex; align-items: flex-end; gap: 14px; font-size: 12px; color: var(--ink2); }
+.legend .sizes span { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.legend .sizes i { display: block; border-radius: 50%; background: #9aa5b5; opacity: .85; border: 1px solid #fff; }
+.stats.s3 { grid-template-columns: 1fr 1fr 1fr; }
+.pos { color: #b3262c; }
+.neg { color: #1f5fae; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.lookup { border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 70%, transparent); font-size: 13px; color: var(--ink2); }
+.lookup b { color: var(--ink); }
+.lookup .h { font-family: var(--mono); font-size: 10px; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; }
+.unplaced { padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 8px; }
+.unplaced h2 { margin: 0; font-family: var(--display); font-size: 18px; font-weight: 600; }
+.unplaced p { margin: 0; font-size: 13px; color: var(--ink2); }
+.unplaced ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink2); }
+.timebar .qlabel { min-width: 150px; line-height: 1.1; }
+.timebar .qlabel b { display: block; font-family: var(--display); font-size: 32px; font-weight: 600; letter-spacing: -0.02em; }
+.timebar .qlabel span { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="paper" aria-hidden="true"></div>
+<header class="site">
+  <a class="brand" href="#" aria-label="BIZU"><b>BIZU</b><span>BIS + YOU</span></a>
+  <div class="right"><span class="tag">Busan business garden</span><span class="navpill">상권 임대료 지도</span></div>
+</header>
+<div class="app">
+  <header>
+    <h1>상권 임대료 지도</h1>
+    <p class="sub">한국부동산원 임대동향조사 · 부산 상권 <span id="nArea"></span>곳 · 분기별 ㎡당 임대료(천원/㎡)</p>
+  </header>
+
+  <section class="panelx notice" aria-label="읽을 때 주의">
+    <p><b>상권 평균 임대료입니다. 가게 한 곳의 월세가 아닙니다.</b> 같은 상권 안에서도 건물·층·면적에 따라 크게 다릅니다.</p>
+    <p>이 값은 폐업 예측 점수에 쓰지 않고 정보로만 보여 줍니다. 임대료를 피처로 넣어도 AUC가 오르지 않았습니다(0.657 → 0.657).</p>
+  </section>
+
+  <section class="panelx controls" aria-label="조작">
+    <div class="timebar">
+      <div class="qlabel"><b id="qBig">2026년 2분기</b><span>분기 평균, 천원/㎡</span></div>
+      <button class="play" id="play" aria-label="재생">&#9654;</button>
+      <div class="sliderbox">
+        <input type="range" id="qs" min="0" max="25" step="1" value="25" aria-label="분기">
+        <div class="ticks" aria-hidden="true"><span>2020Q1</span><span>2021Q3</span><span>2023Q1</span><span>2024Q3</span><span>2026Q2</span></div>
+      </div>
+    </div>
+    <div class="toggles">
+      <div class="group"><span class="lab">상가 유형</span>
+        <div class="seg" id="typeSeg" role="group" aria-label="상가 유형"></div></div>
+      <div class="group"><span class="lab">색</span>
+        <div class="seg" id="modeSeg" role="group" aria-label="색 기준">
+          <button data-v="ratio" aria-pressed="true">부산 평균 대비</button>
+          <button data-v="yoy" aria-pressed="false">1년 전 대비 변화</button>
+        </div></div>
+      <span class="badge" id="typeNote"></span>
+    </div>
+  </section>
+
+  <main class="main">
+    <section class="panelx mapcard" aria-label="지도">
+      <div class="mapwrap" id="mapwrap">
+        <svg class="map" id="map" role="img" aria-label="부산 상권 임대료 지도"><g id="g"></g></svg>
+        <div class="hint">원은 상권, 크기는 임대료입니다. 빈 곳을 누르면 그 위치의 가까운 상권을 찾습니다</div>
+        <div class="zoom">
+          <button id="zin" aria-label="확대">+</button>
+          <button id="zout" aria-label="축소">&minus;</button>
+          <button id="zreset" aria-label="처음 보기" style="font-size:12px">전체</button>
+        </div>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="legend">
+        <div class="bar" id="legBar"></div>
+        <div class="lt" id="legTicks"></div>
+        <div class="row">
+          <div class="sizes" id="legSizes"></div>
+          <div class="range" id="legRange"></div>
+        </div>
+        <div class="cap" id="legCap"></div>
+      </div>
+    </section>
+
+    <aside class="panelx panel" aria-label="선택한 상권">
+      <div class="selrow"><label for="areaSel">상권</label><select id="areaSel"></select></div>
+      <h2 id="pName"></h2>
+      <div class="tags" id="pTags"></div>
+      <dl class="stats" id="stats"></dl>
+      <div class="chartbox">
+        <p class="ct" id="chartTitle"></p>
+        <svg class="chart" id="chart" viewBox="0 0 320 190" role="img" aria-label="선택한 상권의 임대료 시계열"></svg>
+      </div>
+      <div class="lookup" id="lookup"></div>
+    </aside>
+  </main>
+
+  <section class="panelx unplaced" id="unplacedBox" aria-label="지도에 없는 상권">
+    <h2>지도에 표시하지 못한 상권</h2>
+    <p id="unplacedText"></p>
+    <ul id="unplacedList"></ul>
+  </section>
+
+  <footer class="note">
+    <span>자료: 한국부동산원 임대동향조사 지역별 임대료(소규모·중대형·집합 상가, 천원/㎡), 2020Q1~2026Q2. 상권 원의 위치는 지하철역 또는 상가 밀집 위치로 정한 대략 좌표이고, 상권의 경계가 아닙니다.</span>
+    <span>상가 유형마다 조사되는 상권이 다릅니다. 집합 상가는 값이 있는 상권이 적고, 개금역은 2024년 3분기부터 값이 있습니다. 점선 원은 그 유형·분기에 값이 없다는 뜻입니다.</span>
+    <span>부산 평균은 조사의 부산 전체 값입니다. 점포에서 2km 안에 상권이 없으면 "근처 상권 없음"으로 보여 줍니다. 부산 점포 3,000곳을 시험하면 소규모 기준 31%가 해당합니다.</span>
+    <span>경계: vuski/admdongkor 2026-07-01판(배경 지도).</span>
+  </footer>
+</div>
+
+<script>
+const GEO = __GEO__;
+const RENT = __DATA__;
+
+(function () {
+  const META = RENT.meta, AREAS = RENT.areas, BUSAN = RENT.busan, Q = META.quarters, TYPES = META.types;
+  const $ = (id) => document.getElementById(id);
+  const fmt1 = (n) => n.toFixed(1);
+  const pct = (r, d = 1) => (r >= 0 ? "+" : "−") + Math.abs(r * 100).toFixed(d) + "%";
+  const qlab = (i) => Q[i].slice(0, 4) + "년 " + Q[i].slice(5) + "분기";
+  const SHORT = { "소규모 상가": "소규모", "중대형 상가": "중대형", "집합 상가": "집합" };
+  const TYPE_DESC = { "소규모 상가": "소규모 상가", "중대형 상가": "중대형 상가", "집합 상가": "집합 상가" };
+
+  const st = { type: "소규모 상가", mode: "ratio", qi: Q.length - 1, sel: "서면/전포", playing: false, pin: null };
+  const areaByName = new Map(AREAS.map((a) => [a.name, a]));
+  const val = (a, qi = st.qi, t = st.type) => (a.types[t] ? a.types[t][qi] : null);
+  const busan = (qi = st.qi, t = st.type) => BUSAN[t][qi];
+  const ratio = (a, qi = st.qi) => { const v = val(a, qi); return v == null ? null : v / busan(qi); };
+  const yoy = (a, qi = st.qi) => { if (qi < 4) return null; const v = val(a, qi), p = val(a, qi - 4); return v == null || p == null ? null : v / p - 1; };
+
+  // ---------- 색: 흰색 기준 파랑(낮음) - 흰색 - 빨강(높음) ----------
+  const DIV = ["#1f5fae", "#4f8fd6", "#b9d3ee", "#ffffff", "#f6c1bb", "#e5574f", "#b3262c"];
+  const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (stops, t) => {
+    t = Math.max(0, Math.min(1, t));
+    const x = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+    const a = hexRGB(stops[i]), b = hexRGB(stops[i + 1]);
+    return "rgb(" + a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",") + ")";
+  };
+  const colorDiv = (r, M) => mix(DIV, (Math.max(-1, Math.min(1, r / M)) + 1) / 2);
+  // 색 척도는 상가 유형마다 모든 분기·상권을 모아 정한다. 분기를 움직여도 같은 값은 같은 색이다
+  const SCALE = {};
+  for (const t of TYPES) {
+    const rs = [], ys = [];
+    for (const a of AREAS) for (let i = 0; i < Q.length; i++) {
+      const v = val(a, i, t); if (v == null) continue;
+      rs.push(Math.abs(v / busan(i, t) - 1));
+      if (i >= 4 && val(a, i - 4, t) != null) ys.push(Math.abs(v / val(a, i - 4, t) - 1));
+    }
+    const q = (arr) => { arr.sort((x, y) => x - y); return arr[Math.min(arr.length - 1, Math.round(0.9 * (arr.length - 1)))]; };
+    SCALE[t] = { ratio: Math.max(0.2, Math.ceil(q(rs) * 10) / 10), yoy: Math.max(0.03, Math.ceil(q(ys) * 100) / 100) };
+  }
+
+  // ---------- 지도 ----------
+  const SC = 10000;
+  let lon0 = 0, lat0 = 0, minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  { let sl = 0, sa = 0, n = 0;
+    for (const f of GEO.features) for (const r of f.geometry.coordinates) for (const p of r) { sl += p[0]; sa += p[1]; n++; }
+    lon0 = sl / n; lat0 = sa / n; }
+  const kx = Math.cos((lat0 * Math.PI) / 180);
+  const proj = (lon, lat) => [(lon - lon0) * kx * SC, -(lat - lat0) * SC];
+  const svg = $("map"), g = $("g"), NS = "http://www.w3.org/2000/svg";
+  for (const f of GEO.features) {
+    let d = "";
+    for (const ring of f.geometry.coordinates) {
+      ring.forEach((p, i) => { const [x, y] = proj(p[0], p[1]); if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; d += (i ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1); });
+      d += "Z";
+    }
+    const el = document.createElementNS(NS, "path"); el.setAttribute("d", d); el.setAttribute("fill-rule", "evenodd"); g.appendChild(el);
+  }
+  const padv = 40;
+  svg.setAttribute("viewBox", [minX - padv, minY - padv, maxX - minX + 2 * padv, maxY - minY + 2 * padv].join(" "));
+  const layer = document.createElementNS(NS, "g"); g.appendChild(layer);
+  const pinLayer = document.createElementNS(NS, "g"); g.appendChild(pinLayer);
+  const circ = new Map();
+  for (const a of AREAS) {
+    if (a.lat == null) continue;
+    const c = document.createElementNS(NS, "circle"), [x, y] = proj(a.lon, a.lat);
+    c.setAttribute("cx", x.toFixed(1)); c.setAttribute("cy", y.toFixed(1)); c.dataset.a = a.name;
+    layer.appendChild(c); circ.set(a.name, c);
+  }
+
+  // ---------- 확대·이동 ----------
+  const view = { k: 1, x: 0, y: 0 };
+  const pxPerUnit = () => svg.getScreenCTM().a;
+  function applyView() { g.setAttribute("transform", "translate(" + view.x + " " + view.y + ") scale(" + view.k + ")"); sizeCircles(); }
+  const toVB = (cx, cy) => { const m = svg.getScreenCTM().inverse(); const p = new DOMPoint(cx, cy).matrixTransform(m); return [p.x, p.y]; };
+  function zoomAt(cx, cy, factor) {
+    const k2 = Math.max(1, Math.min(14, view.k * factor));
+    const [px, py] = toVB(cx, cy), r = k2 / view.k;
+    view.x = px - (px - view.x) * r; view.y = py - (py - view.y) * r; view.k = k2;
+    if (view.k === 1) { view.x = 0; view.y = 0; }
+    applyView();
+  }
+  svg.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+  const center = () => { const r = svg.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  $("zin").onclick = () => zoomAt(...center(), 1.6);
+  $("zout").onclick = () => zoomAt(...center(), 1 / 1.6);
+  $("zreset").onclick = () => { view.k = 1; view.x = 0; view.y = 0; applyView(); };
+  const ptrs = new Map();
+  let moved = 0, lastPinch = 0;
+  svg.addEventListener("pointerdown", (e) => { ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; lastPinch = 0; svg.classList.add("drag"); hideTip(); });
+  window.addEventListener("pointermove", (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    const prev = ptrs.get(e.pointerId);
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 1) {
+      moved += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
+      if (moved > 5) { const a = toVB(prev[0], prev[1]), b = toVB(e.clientX, e.clientY); view.x += b[0] - a[0]; view.y += b[1] - a[1]; applyView(); }
+    } else if (ptrs.size === 2) {
+      moved += 10;
+      const [p, q] = [...ptrs.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (lastPinch) zoomAt((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, d / lastPinch);
+      lastPinch = d;
+    }
+  });
+  const endPtr = (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (!ptrs.size) {
+      svg.classList.remove("drag");
+      if (moved <= 5 && e.type === "pointerup" && svg.contains(e.target)) {
+        const c = e.target.closest && e.target.closest("circle[data-a]");
+        if (c) select(c.dataset.a);
+        else { const [vx, vy] = toVB(e.clientX, e.clientY); placePin(((vx - view.x) / view.k) / (kx * SC) + lon0, -((vy - view.y) / view.k) / SC + lat0); }
+      }
+    }
+    lastPinch = 0;
+  };
+  window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
+
+  // ---------- 원 크기와 색 ----------
+  const rpx = (v) => 2.1 * Math.sqrt(v); // 면적이 임대료에 비례
+  function sizeCircles() {
+    const u = pxPerUnit() * view.k;
+    for (const a of AREAS) {
+      const c = circ.get(a.name); if (!c) continue;
+      const v = val(a);
+      c.setAttribute("r", ((v == null ? 5 : rpx(v)) / u).toFixed(2));
+    }
+    drawPin();
+  }
+  function paint() {
+    const t = st.type, M = SCALE[t];
+    const order = AREAS.filter((a) => circ.has(a.name)).map((a) => [a, val(a)]).sort((p, q) => (q[1] || 0) - (p[1] || 0));
+    for (const [a, v] of order) {
+      const c = circ.get(a.name);
+      layer.appendChild(c); // 큰 원이 아래로 가도록 순서를 다시 쌓는다
+      if (v == null) { c.classList.add("na"); c.removeAttribute("fill"); c.style.fill = ""; continue; }
+      c.classList.remove("na");
+      c.style.fill = st.mode === "ratio" ? colorDiv(ratio(a) - 1, M.ratio) : (yoy(a) == null ? "#d9d6cc" : colorDiv(yoy(a), M.yoy));
+    }
+    sizeCircles();
+    $("qBig").textContent = qlab(st.qi); $("qs").value = st.qi;
+    const vis = AREAS.filter((a) => circ.has(a.name) && val(a) != null);
+    const total = AREAS.filter((a) => a.types[t]).length;
+    $("typeNote").textContent = TYPE_DESC[t] + " · 값 있는 상권 " + total + "곳 중 지도 " + vis.length + "곳" + (st.qi < 8 ? "" : "");
+    // 범례
+    const stops = [];
+    const m = st.mode === "ratio" ? M.ratio : M.yoy;
+    for (let i = 0; i <= 12; i++) stops.push(colorDiv((i / 6 - 1) * m, m));
+    $("legBar").style.background = "linear-gradient(to right," + stops.join(",") + ")";
+    const ms = [-m, -m / 2, 0, m / 2, m];
+    if (st.mode === "ratio") {
+      $("legTicks").innerHTML = ms.map((v, i) => "<span>" + (v === 0 ? "부산 평균" : "×" + (1 + v).toFixed(2)) + "<br><small style='color:var(--muted)'>" + ["낮음", "", "", "", "높음"][i] + "</small></span>").join("");
+      $("legCap").textContent = "색: 그 상권 임대료 ÷ 같은 분기 부산 평균(" + fmt1(busan()) + "천원/㎡, " + SHORT[t] + "). 끝 색은 ×" + (1 - m).toFixed(2) + " 아래, ×" + (1 + m).toFixed(2) + " 위도 같은 색입니다.";
+    } else {
+      $("legTicks").innerHTML = ms.map((v, i) => "<span>" + (v === 0 ? "0%" : pct(v, 1)) + "<br><small style='color:var(--muted)'>" + ["하락", "", "변화 없음", "", "상승"][i] + "</small></span>").join("");
+      $("legCap").textContent = "색: 같은 분기의 1년 전(" + (st.qi >= 4 ? Q[st.qi - 4] : "없음") + ") 대비 임대료 변화. 끝 색은 " + pct(m, 0) + "를 넘는 값도 같은 색입니다. 1년 전 값이 없으면 회색입니다.";
+    }
+    $("legSizes").innerHTML = '<span style="color:var(--muted);font-family:var(--mono);font-size:10px">원 크기</span>' + [20, 35, 50].map((v) => "<span><i style='width:" + 2 * rpx(v) + "px;height:" + 2 * rpx(v) + "px'></i>" + v + "</span>").join("") + "<span style='color:var(--muted)'>천원/㎡</span>";
+    if (vis.length) {
+      const hi = vis.reduce((p, q) => (val(q) > val(p) ? q : p)), lo = vis.reduce((p, q) => (val(q) < val(p) ? q : p));
+      $("legRange").textContent = qlab(st.qi) + " · 부산 평균 " + fmt1(busan()) + " · 지도에서 가장 높음 " + hi.name + " " + fmt1(val(hi)) + ", 가장 낮음 " + lo.name + " " + fmt1(val(lo)) + " (천원/㎡)";
+    } else $("legRange").textContent = "이 분기에 값이 있는 상권이 없습니다.";
+    drawUnplaced();
+  }
+
+  // ---------- 툴팁 ----------
+  const tip = $("tip");
+  let hov = null;
+  function hideTip() { tip.style.display = "none"; if (hov) { hov = null; } }
+  svg.addEventListener("pointermove", (e) => {
+    if (ptrs.size) return;
+    const c = e.target.closest("circle[data-a]");
+    if (!c) { hideTip(); return; }
+    const a = areaByName.get(c.dataset.a), v = val(a), r = ratio(a), y = yoy(a);
+    tip.innerHTML = "<b>" + a.name + "</b>" + (v == null ? "이 분기 값 없음" : fmt1(v) + " 천원/㎡ · 부산 평균 ×" + r.toFixed(2) + (y == null ? "" : " · 1년 전 대비 " + pct(y))) + "<br><span style='opacity:.8'>상권 평균이며 가게 한 곳의 월세가 아닙니다</span>";
+    const box = $("mapwrap").getBoundingClientRect();
+    let px = e.clientX - box.left + 14, py = e.clientY - box.top + 14;
+    tip.style.display = "block";
+    if (px + tip.offsetWidth > box.width - 6) px = e.clientX - box.left - tip.offsetWidth - 14;
+    if (py + tip.offsetHeight > box.height - 6) py = e.clientY - box.top - tip.offsetHeight - 14;
+    tip.style.left = Math.max(4, px) + "px"; tip.style.top = Math.max(4, py) + "px";
+  });
+  svg.addEventListener("pointerleave", hideTip);
+
+  // ---------- 점포 위치 -> 가까운 상권 (rent_lookup.nearest_rent와 같은 규칙, 거리는 평면 근사) ----------
+  const meters = (lon, lat, a) => Math.hypot((lon - a.lon) * Math.cos((lat * Math.PI) / 180) * 111320, (lat - a.lat) * 110574);
+  function nearest(lon, lat) {
+    const ok = AREAS.filter((a) => a.lat != null && val(a) != null);
+    if (!ok.length) return null;
+    return ok.map((a) => [a, meters(lon, lat, a)]).sort((p, q) => p[1] - q[1])[0];
+  }
+  function placePin(lon, lat) { st.pin = [lon, lat]; drawPin(); drawLookup(); }
+  function drawPin() {
+    pinLayer.innerHTML = "";
+    if (!st.pin) return;
+    const u = pxPerUnit() * view.k, [x, y] = proj(st.pin[0], st.pin[1]), n = nearest(st.pin[0], st.pin[1]);
+    if (n && n[1] <= META.near_limit_m) {
+      const [x2, y2] = proj(n[0].lon, n[0].lat), l = document.createElementNS(NS, "line");
+      l.setAttribute("x1", x); l.setAttribute("y1", y); l.setAttribute("x2", x2); l.setAttribute("y2", y2); l.setAttribute("class", "link"); pinLayer.appendChild(l);
+    }
+    const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", (5 / u).toFixed(2)); c.setAttribute("class", "pin"); pinLayer.appendChild(c);
+  }
+  function drawLookup() {
+    const el = $("lookup");
+    if (!st.pin) { el.innerHTML = '<div class="h">점포 위치로 조회</div>지도의 빈 곳을 누르면 그 위치를 점포로 보고, 2km 안에서 가장 가까운 상권의 임대료를 보여 줍니다.'; return; }
+    const n = nearest(st.pin[0], st.pin[1]);
+    let h = '<div class="h">점포 위치로 조회 · ' + qlab(st.qi) + " · " + SHORT[st.type] + "</div>";
+    if (!n) h += "이 분기에 값이 있는 상권이 없습니다.";
+    else if (n[1] > META.near_limit_m) h += "<b>근처 상권 없음</b> (가장 가까운 " + n[0].name + "까지 " + (n[1] / 1000).toFixed(1) + "km)";
+    else { const a = n[0]; h += "<b>" + a.name + "</b> · " + Math.round(n[1]) + "m<br>" + fmt1(val(a)) + " 천원/㎡ · 부산 평균 ×" + ratio(a).toFixed(2) + (yoy(a) == null ? "" : " · 1년 전 대비 " + pct(yoy(a))); }
+    h += "<br><span style='color:var(--muted);font-size:12px'>상권 평균이며 가게 한 곳의 월세가 아닙니다.</span>";
+    el.innerHTML = h;
+  }
+
+  // ---------- 선택 상권 패널 ----------
+  function select(name) {
+    const a = areaByName.get(name); if (!a) return;
+    if (circ.has(st.sel)) circ.get(st.sel).classList.remove("sel");
+    st.sel = name;
+    if (circ.has(name)) { const c = circ.get(name); c.classList.add("sel"); layer.appendChild(c); }
+    $("areaSel").value = name;
+    drawPanel();
+  }
+  function drawPanel() {
+    const a = areaByName.get(st.sel), v = val(a), r = ratio(a), y = yoy(a), has = !!a.types[st.type];
+    $("pName").textContent = a.name;
+    const tags = ['<span class="badge">' + SHORT[st.type] + " · " + qlab(st.qi) + "</span>", '<span class="badge">' + (a.lat == null ? "좌표 미확정(지도에 없음)" : "위치: " + (a.coord === "집합 상가 전용" ? a.coord_note : a.coord)) + "</span>"];
+    if (!has) tags.push('<span class="badge warn">이 유형은 조사 대상 아님</span>');
+    else if (v == null) tags.push('<span class="badge warn">이 분기 값 없음</span>');
+    $("pTags").innerHTML = tags.join("");
+    const cls = (x) => (x > 0 ? "pos" : x < 0 ? "neg" : "");
+    $("stats").innerHTML =
+      '<div class="stat" style="grid-column:1/-1"><dt>임대료 · 상권 평균 (가게 한 곳의 월세가 아님)</dt><dd>' + (v == null ? "–" : fmt1(v)) + "<small> 천원/㎡</small></dd></div>" +
+      '<div class="stat"><dt>부산 평균 대비</dt><dd class="' + (r == null ? "" : cls(r - 1)) + '">' + (r == null ? "–" : "×" + r.toFixed(2)) + "<small> " + (r == null ? "" : "(" + fmt1(busan()) + ")") + "</small></dd></div>" +
+      '<div class="stat"><dt>1년 전 대비</dt><dd class="' + (y == null ? "" : cls(y)) + '">' + (y == null ? "–" : pct(y)) + "</dd></div>";
+    drawChart();
+  }
+  function drawChart() {
+    const a = areaByName.get(st.sel), s = a.types[st.type], b = BUSAN[st.type];
+    $("chartTitle").textContent = a.name + " " + SHORT[st.type] + " 임대료 (천원/㎡, 점선은 부산 평균)";
+    if (!s) { $("chart").innerHTML = '<text x="160" y="95" text-anchor="middle">이 상가 유형은 조사되지 않았습니다</text>'; return; }
+    const W = 320, H = 190, L = 40, R = 12, T = 14, B = 26, n = Q.length;
+    const all = s.concat(b).filter((x) => x != null), mn = Math.min(...all), mx = Math.max(...all), pad = (mx - mn) * 0.15 || 1;
+    const lo = mn - pad, hi = mx + pad;
+    const X = (i) => L + ((W - L - R) * i) / (n - 1), Y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+    let out = "";
+    for (const v of [lo, (lo + hi) / 2, hi]) out += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text x="' + (L - 6) + '" y="' + (Y(v) + 3) + '" text-anchor="end">' + v.toFixed(1) + "</text>";
+    for (const i of [0, 8, 16, 24]) out += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + Q[i] + "</text>";
+    const seg = (arr) => { let d = "", on = false; arr.forEach((v, i) => { if (v == null) { on = false; return; } d += (on ? "L" : "M") + X(i).toFixed(1) + "," + Y(v).toFixed(1); on = true; }); return d; };
+    out += '<path class="avg" d="' + seg(b) + '" fill="none"/>';
+    out += '<path class="line" d="' + seg(s) + '"/>';
+    out += '<line class="now" x1="' + X(st.qi) + '" x2="' + X(st.qi) + '" y1="' + T + '" y2="' + (H - B) + '"/>';
+    if (s[st.qi] != null) out += '<circle class="dot" cx="' + X(st.qi) + '" cy="' + Y(s[st.qi]) + '" r="4.5"/>';
+    $("chart").innerHTML = out;
+  }
+  (function () {
+    const c = $("chart"); let down = false;
+    const setFrom = (e) => { const r = c.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * 320; setQ(Math.round(((x - 40) / (320 - 40 - 12)) * (Q.length - 1))); };
+    c.addEventListener("pointerdown", (e) => { down = true; c.setPointerCapture(e.pointerId); setFrom(e); });
+    c.addEventListener("pointermove", (e) => { if (down) setFrom(e); });
+    c.addEventListener("pointerup", () => { down = false; }); c.addEventListener("pointercancel", () => { down = false; });
+  })();
+
+  // ---------- 지도에 없는 상권 ----------
+  function drawUnplaced() {
+    const un = AREAS.filter((a) => a.lat == null && a.coord === "미확정");
+    const ex = AREAS.filter((a) => a.coord === "제외");
+    const have = un.filter((a) => a.types[st.type]);
+    $("unplacedText").textContent = "좌표를 정할 수 없어 지도에는 그리지 않았습니다. 위 목록에서 상권을 고르면 시계열은 볼 수 있습니다.";
+    $("unplacedList").innerHTML = un.map((a) => "<li><b>" + a.name + "</b> · " + a.coord_note + (a.types[st.type] ? " · " + SHORT[st.type] + " " + (val(a) == null ? "이 분기 값 없음" : fmt1(val(a)) + " 천원/㎡") : " · " + SHORT[st.type] + " 조사 없음") + "</li>").join("") +
+      ex.map((a) => "<li><b>" + a.name + "</b> · 제외: " + a.coord_note + "</li>").join("");
+  }
+
+  // ---------- 조작 ----------
+  function setQ(i) { st.qi = Math.max(0, Math.min(Q.length - 1, i)); paint(); drawPanel(); drawLookup(); }
+  $("typeSeg").innerHTML = TYPES.map((t) => '<button data-v="' + t + '" aria-pressed="' + (t === st.type) + '">' + SHORT[t] + "</button>").join("");
+  function fillSel() {
+    const opts = AREAS.filter((a) => a.types[st.type]).map((a) => '<option value="' + a.name + '">' + a.name + (a.lat == null ? " (좌표 미확정)" : "") + "</option>").join("");
+    $("areaSel").innerHTML = opts;
+    if (!areaByName.get(st.sel).types[st.type]) st.sel = AREAS.find((a) => a.types[st.type] && a.lat != null).name;
+    $("areaSel").value = st.sel;
+  }
+  $("typeSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.type = b.dataset.v;
+    $("typeSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    fillSel(); select(st.sel); paint(); drawLookup();
+  });
+  $("modeSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.mode = b.dataset.v;
+    $("modeSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    paint();
+  });
+  $("areaSel").addEventListener("change", (e) => select(e.target.value));
+  $("qs").addEventListener("input", (e) => setQ(Number(e.target.value)));
+  let timer = null;
+  const tick = () => { setQ((st.qi + 1) % Q.length); timer = setTimeout(tick, 700); };
+  $("play").addEventListener("click", () => {
+    st.playing = !st.playing;
+    $("play").innerHTML = st.playing ? "&#10074;&#10074;" : "&#9654;";
+    $("play").setAttribute("aria-label", st.playing ? "정지" : "재생");
+    clearTimeout(timer);
+    if (st.playing) timer = setTimeout(tick, 700);
+  });
+
+  $("nArea").textContent = AREAS.filter((a) => a.lat != null || a.coord === "미확정").length;
+  fillSel();
+  applyView();
+  select(st.sel);
+  paint();
+  drawLookup();
+  window.addEventListener("resize", sizeCircles);
+})();
+</script>
+</body>
+</html>
