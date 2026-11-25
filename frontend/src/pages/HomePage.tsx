@@ -248,6 +248,8 @@ export default function HomePage() {
             <Link to="/chat" className="hover:underline">채팅</Link>
             <Link to="/history" className="hover:underline">이력</Link>
             <Link to="/compare" className="hover:underline">비교</Link>
+            <Link to="/population" className="hover:underline">유동인구</Link>
+            <Link to="/simulator" className="hover:underline">조건 분석</Link>
           </nav>
           <AccountMenu />
         </div>

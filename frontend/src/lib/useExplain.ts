@@ -15,7 +15,7 @@ export type ExplainState =
 const cache = new Map<string, ExplainState>()
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((fn) => fn())
-const keyOf = (r: ExplainRequest) => `${r.dong}|${r.category}|${r.franchise ? 1 : 0}`
+const keyOf = (r: ExplainRequest) => `${r.city ?? ''}|${r.gu ?? ''}|${r.dong}|${r.category}|${r.franchise ? 1 : 0}`
 
 export function useExplain(req: ExplainRequest | null) {
   const [, rerender] = useReducer((n: number) => n + 1, 0)

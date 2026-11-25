@@ -298,16 +298,15 @@ function Result({ data, row, ranked }: { data: SimData; row: Score; ranked: Scor
   )
 }
 
-// AI 분석 문단: 버튼을 눌러야 부른다 (동을 바꿀 때마다 자동으로 부르지 않음). 백엔드 /explain 은 부산 점수표만 읽어서 서울은 안내만
+// AI 분석 문단: 버튼을 눌러야 부른다 (동을 바꿀 때마다 자동으로 부르지 않음).
+// 부산·서울에 같은 이름의 동이 있어(중앙동 등) 도시·구를 같이 보낸다. 안 보내면 백엔드가 어느 동인지 되물어 422
 function AiExplain({ data, row }: { data: SimData; row: Score }) {
   const { user } = useAuth()
-  const ready = data.city === 'busan' && user !== null
-  const { state, run } = useExplain(ready ? { dong: row.dong.name, category: row.category, franchise: row.franchise } : null)
+  const { state, run } = useExplain(
+    user ? { dong: row.dong.name, category: row.category, franchise: row.franchise, city: data.city === 'seoul' ? '서울' : '부산', gu: row.dong.gu } : null,
+  )
   const text = 'mt-2 text-[14px] leading-[1.7] break-keep'
 
-  if (data.city !== 'busan') {
-    return <p className={`${text} text-sub`}>서울은 AI 설명을 준비 중이에요. 지금은 점수와 아래 요인을 참고해 주세요.</p>
-  }
   if (!user) {
     return (
       <p className={`${text} text-sub`}>
