@@ -41,6 +41,8 @@ export interface ChatRequest {
 export interface ChatResponse {
   reply: string
   prediction?: PredictResponse
+  comparison?: PredictResponse[] // 동 2곳 이상 ('명지동' → 명지1·2동, 비교 질문): 점수가 있는 동 전부
+  noDataDongs?: string[] // 동 2곳 이상일 때 같은 업종 자리가 5곳 미만이라 점수가 없는 동
 }
 
 /** POST /explain 요청 — 조건 분석 페이지에서 고른 조건. category 는 점수표 업종명 그대로 (38개 모두 가능) */

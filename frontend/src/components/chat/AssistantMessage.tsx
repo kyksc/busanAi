@@ -2,6 +2,7 @@ import { motion, type MotionStyle } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router'
 import { EASE } from '../../lib/transitions'
+import type { PredictResponse } from '../../types/api'
 import type { AssistantReply } from './MessageList'
 import { CAPTIONS, K, T, ms, prefersReducedMotion } from './motion'
 import ReasonList from './ReasonList'
@@ -39,8 +40,6 @@ export default function AssistantMessage({ reply, onReveal }: Props) {
   useEffect(() => {
     if (expanded) onRevealRef.current?.()
   }, [expanded])
-
-  const score = useCountUp(prediction?.score ?? 0, ms(T.count), counting, instant)
 
   // 캡션 교체와 최소 연출 시간 타이머
   useEffect(() => {
@@ -119,20 +118,29 @@ export default function AssistantMessage({ reply, onReveal }: Props) {
               {reply.error && <p className="mt-1 text-[13px] text-sub">{reply.error}</p>}
             </>
           ) : prediction ? (
-            <>
-              <ScoreCard dong={prediction.dong} industry={prediction.category} score={score} />
-              <ReasonList factors={[...prediction.positives, ...prediction.negatives]} />
-              {reply.historyId && (
-                <Link
-                  to={`/result/${reply.historyId}`}
-                  className="reason mt-5 inline-flex items-center gap-2 rounded-full bg-garden-deep px-5 py-3 font-dm-mono text-[11px] tracking-[.08em] text-garden-cream uppercase"
-                  // 근거 항목들 다음 순서로 나타난다 (chat.css .reason)
-                  style={{ '--i': prediction.positives.length + prediction.negatives.length } as CSSProperties}
-                >
-                  지도와 세부 분석 보기 →
-                </Link>
-              )}
-            </>
+            <ResultCard prediction={prediction} historyId={reply.historyId} counting={counting} instant={instant} />
+          ) : reply.comparison?.length ? (
+            // 동 2곳 이상 ('명지동' → 명지1·2동): 동 1곳일 때와 같은 카드를 동마다 하나씩
+            <div className="divide-y divide-line">
+              {reply.comparison.map((p, i) => (
+                <div key={`${p.dong}-${i}`} className={i === 0 ? 'pb-8' : 'py-8 last:pb-0'}>
+                  <ResultCard
+                    prediction={p}
+                    historyId={reply.comparisonHistoryIds?.[i]}
+                    counting={counting}
+                    instant={instant}
+                  />
+                </div>
+              ))}
+              {reply.noDataDongs?.map((dong) => (
+                <div key={dong} className="py-8 last:pb-0">
+                  <p className="font-dm-mono text-[11px] tracking-[.06em] text-sub uppercase">
+                    {dong} · {reply.comparison![0].category} 생존 점수
+                  </p>
+                  <p className="mt-2 text-[15px] text-fg">데이터 부족 — 같은 업종 자리가 5곳 미만이라 점수를 매기지 않았어요.</p>
+                </div>
+              ))}
+            </div>
           ) : (
             // 예측이 아닌 답변 (되묻기·안내 등)
             <p className="text-[15px] leading-[1.6] whitespace-pre-wrap text-fg">{reply.reply}</p>
@@ -151,5 +159,33 @@ export default function AssistantMessage({ reply, onReveal }: Props) {
         </span>
       </div>
     </motion.div>
+  )
+}
+
+interface ResultCardProps {
+  prediction: PredictResponse
+  historyId?: string
+  counting: boolean
+  instant: boolean
+}
+
+// 점수 카드 + 근거 목록 + 결과 페이지 링크. 동 1곳 답변과 여러 동 답변이 같은 모양을 쓴다
+function ResultCard({ prediction, historyId, counting, instant }: ResultCardProps) {
+  const score = useCountUp(prediction.score, ms(T.count), counting, instant)
+  return (
+    <>
+      <ScoreCard dong={prediction.dong} industry={prediction.category} score={score} />
+      <ReasonList factors={[...prediction.positives, ...prediction.negatives]} />
+      {historyId && (
+        <Link
+          to={`/result/${historyId}`}
+          className="reason mt-5 inline-flex items-center gap-2 rounded-full bg-garden-deep px-5 py-3 font-dm-mono text-[11px] tracking-[.08em] text-garden-cream uppercase"
+          // 근거 항목들 다음 순서로 나타난다 (chat.css .reason)
+          style={{ '--i': prediction.positives.length + prediction.negatives.length } as CSSProperties}
+        >
+          지도와 세부 분석 보기 →
+        </Link>
+      )}
+    </>
   )
 }

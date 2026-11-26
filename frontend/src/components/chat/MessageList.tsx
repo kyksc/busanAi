@@ -10,6 +10,9 @@ export interface AssistantReply {
   reply?: string // 챗봇의 문장 답변
   prediction?: PredictResponse // 예측 의도일 때만
   historyId?: string // 이력에 저장된 id → 결과 페이지 링크
+  comparison?: PredictResponse[] // 동 2곳 이상일 때 동마다 같은 카드로 보여 준다
+  comparisonHistoryIds?: string[] // comparison 과 같은 순서의 이력 id
+  noDataDongs?: string[] // 점수가 없는 동 (데이터 부족)
   error?: string
   restored?: boolean // 저장된 대화에서 되살린 답변. 연출 없이 바로 카드로 보여 준다
 }

@@ -54,7 +54,9 @@ export function clearChatSession() {
 // 예전 형식으로 저장됐거나 손상된 항목은 화면을 멈추게 하지 않도록 조용히 뺀다
 function toMessage(v: unknown): Message[] {
   if (typeof v !== 'object' || v === null) return []
-  const { id, role, text, status, reply, prediction, historyId, error } = v as Record<string, unknown>
+  const { id, role, text, status, reply, prediction, historyId, error, comparison, comparisonHistoryIds, noDataDongs } =
+    v as Record<string, unknown>
+  const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : undefined)
   if (typeof id !== 'string') return []
   if (role === 'user') return typeof text === 'string' ? [{ id, role, text }] : []
   if (role !== 'assistant' || (status !== 'done' && status !== 'error')) return []
@@ -68,6 +70,9 @@ function toMessage(v: unknown): Message[] {
         reply: typeof reply === 'string' ? reply : undefined,
         prediction: prediction === undefined ? undefined : parsePrediction(prediction),
         historyId: typeof historyId === 'string' ? historyId : undefined,
+        comparison: Array.isArray(comparison) ? comparison.map((p) => parsePrediction(p)) : undefined,
+        comparisonHistoryIds: strings(comparisonHistoryIds),
+        noDataDongs: strings(noDataDongs),
         error: typeof error === 'string' ? error : undefined,
       },
     ]

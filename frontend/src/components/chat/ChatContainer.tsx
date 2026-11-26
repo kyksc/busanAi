@@ -48,7 +48,17 @@ export default function ChatContainer() {
     try {
       const res = await chat({ message: text, history })
       const saved = res.prediction ? addHistory(text, res.prediction) : undefined
-      updateReply(answerId, { status: 'done', reply: res.reply, prediction: res.prediction, historyId: saved?.id })
+      // 여러 동이면 동마다 이력에 저장해 각 카드에서 결과 페이지로 갈 수 있게 한다
+      const comparisonHistoryIds = res.comparison?.map((p) => addHistory(text, p).id)
+      updateReply(answerId, {
+        status: 'done',
+        reply: res.reply,
+        prediction: res.prediction,
+        historyId: saved?.id,
+        comparison: res.comparison,
+        comparisonHistoryIds,
+        noDataDongs: res.noDataDongs,
+      })
     } catch (err) {
       updateReply(answerId, { status: 'error', error: err instanceof Error ? err.message : undefined })
       // 답을 못 받은 질문의 식물은 꽃을 피우지 못하고 사라진다

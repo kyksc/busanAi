@@ -91,7 +91,7 @@ class ChatResponse(BaseModel):
     intent: Literal["predict", "compare", "fact_query", "policy", "chitchat"]
     reply: str
     prediction: PredictResponse | None = None        # 동 1곳을 분석했을 때만 (프론트가 결과 카드로 표시)
-    comparison: list[PredictResponse] | None = None  # 동 2곳 이상일 때 점수가 있는 동 전부 (프론트 미사용, reply 에 내용 포함)
+    comparison: list[PredictResponse] | None = None  # 동 2곳 이상일 때 점수가 있는 동 전부 (프론트가 동마다 결과 카드로 표시)
     noDataDongs: list[str] | None = None             # 동 2곳 이상일 때 점수가 없는 동 (같은 업종 자리 5곳 미만, '데이터 부족')
 
 # ==========================================
@@ -181,21 +181,25 @@ def all_no_data_reply(dongs: list[str], category: str):
 def template_answer(predictions: list[dict], no_data: list[str] = ()):
     # Gemini 답변 생성이 불가할 때 쓰는 기본 답변. 도구 결과 숫자만 사용하고, 동 개수와 상관없이 전부 나열한다
     missing = f" 데이터 부족(자리 5곳 미만): {', '.join(no_data)}." if no_data else ""
-    if len(predictions) == 1:
-        p = predictions[0]
+
+    def one(p):  # 동 1곳 답변과 같은 문장 — 여러 동이면 동마다 이 문장을 한 줄씩 붙인다
         diff = p["diffFromAvg"]
         vs = "와 비슷합니다" if abs(diff) < 1 else f"보다 {abs(diff)}점 {'높습니다' if diff > 0 else '낮습니다'}"
-        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}.{missing}"
+        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}."
+
+    if len(predictions) == 1:
+        return one(predictions[0]) + missing
+    details = "\n\n" + "\n".join(one(p) for p in predictions)
     cities = list(dict.fromkeys(p.get("city", "부산") for p in predictions))
     if len(cities) > 1:  # 부산·서울이 섞이면 도시별로 따로 순위 (도시끼리는 비교할 수 없는 점수)
         parts = []
         for city in cities:
             ranked = sorted((p for p in predictions if p.get("city", "부산") == city), key=lambda p: -p["score"])
             parts.append(f"{city} " + ", ".join(f"{p['dong']} {p['score']}점" for p in ranked))
-        return f"{predictions[0]['category']} 점수 (도시마다 따로 매긴 순위): {' / '.join(parts)}.{missing}"
+        return f"{predictions[0]['category']} 점수 (도시마다 따로 매긴 순위): {' / '.join(parts)}.{missing}{details}"
     ranked = sorted(predictions, key=lambda p: -p["score"])
     scores = ", ".join(f"{p['dong']} {p['score']}점" for p in ranked)
-    return f"{ranked[0]['category']} 기준 비교 결과: {scores}. {ranked[0]['dong']}의 점수가 가장 높습니다.{missing}"
+    return f"{ranked[0]['category']} 기준 비교 결과: {scores}. {ranked[0]['dong']}의 점수가 가장 높습니다.{missing}{details}"
 
 # ==========================================
 # 4. API 엔드포인트

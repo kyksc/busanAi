@@ -78,7 +78,18 @@ export function parseChatResponse(v: unknown): ChatResponse {
   if (!isObject(v)) throw new ResponseFormatError('응답', '객체', v)
   const reply = str(v, 'reply', '응답')
   const prediction = v.prediction == null ? undefined : parsePrediction(v.prediction)
-  return { reply, prediction }
+  const comparison = Array.isArray(v.comparison)
+    ? v.comparison.map((p, i) => parsePrediction(p, `comparison[${i}]`))
+    : undefined
+  const noDataDongs = Array.isArray(v.noDataDongs)
+    ? v.noDataDongs.filter((d): d is string => typeof d === 'string')
+    : undefined
+  return {
+    reply,
+    prediction,
+    ...(comparison?.length ? { comparison } : {}),
+    ...(noDataDongs?.length ? { noDataDongs } : {}),
+  }
 }
 
 /** POST /explain 응답. /chat 과 달리 prediction 이 항상 있다 */
