@@ -1,0 +1,64 @@
+{
+ "model_version": "T_bc3h_all",
+ "model_files": [
+  "xgb_s0.json",
+  "xgb_s1.json",
+  "xgb_s2.json"
+ ],
+ "data": "data/interim/all_years/bc3h_all_years.parquet (상철 2026-11-26)",
+ "train": {
+  "years": "관측 2020~2024 → 라벨 2021~2025",
+  "rows": 933209,
+  "rows_by_city_year": {
+   "부산": {
+    "2020": 46665,
+    "2021": 49422,
+    "2022": 50846,
+    "2023": 50782,
+    "2024": 53453
+   },
+   "서울": {
+    "2020": 131465,
+    "2021": 135780,
+    "2022": 137851,
+    "2023": 133121,
+    "2024": 143824
+   }
+  },
+  "params": {
+   "max_depth": 6,
+   "learning_rate": 0.015,
+   "n_estimators": 600,
+   "subsample": 0.8,
+   "colsample_bytree": 0.2,
+   "min_child_weight": 20,
+   "reg_lambda": 20.0,
+   "gamma": 5.0
+  },
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "label": "1 = 폐업",
+  "features": "T_bc3h_seoul과 같은 61개"
+ },
+ "reproduction_check": {
+  "train": "관측 2020~2022",
+  "val_2023": {
+   "부산": {
+    "val_auc_재학습": 0.6801,
+    "val_auc_받은모델": 0.6798,
+    "기록": 0.6798
+   },
+   "서울": {
+    "val_auc_재학습": 0.6838,
+    "val_auc_받은모델": 0.6838,
+    "기록": 0.6838
+   }
+  },
+  "max_pred_diff_vs_given": 0.028486
+ },
+ "performance": "이 모델은 시험 데이터가 남지 않는다. 성능은 같은 설정의 관측 2020~2022 모델 test: 부산 0.6385, 서울 0.6620",
+ "caution": "마지막 해(2024→2025) 라벨은 인허가 폐업신고 일치율 92%로 가장 덜 정확함"
+}
