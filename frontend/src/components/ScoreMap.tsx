@@ -33,9 +33,28 @@ interface Props {
   onSelect: (id: string) => void
   focus: { dong: string; seq: number } | null // 바뀔 때마다 그 동으로 옮긴다
   className?: string
+  // 아래는 점수가 아닌 값(유동인구 페이지의 생활인구 등)을 칠할 때만 바꾼다. 기본값은 조건 분석 점수
+  steps?: readonly { color: string; label: string }[] // 범례. 진한 색(큰 값)부터
+  colorOf?: (value: number) => string
+  formatValue?: (value: number) => string // 말풍선 값
+  emptyLabel?: string // 값이 없는 동 (빗금)
 }
 
-export default function ScoreMap({ city, cityName, scores, title, gu, selected, onSelect, focus, className = '' }: Props) {
+export default function ScoreMap({
+  city,
+  cityName,
+  scores,
+  title,
+  gu,
+  selected,
+  onSelect,
+  focus,
+  className = '',
+  steps = SCORE_STEPS,
+  colorOf = scoreColor,
+  formatValue = (v) => `${v.toFixed(1)}점`,
+  emptyLabel = '자료 부족',
+}: Props) {
   const [paths, setPaths] = useState<DongPaths | null>(null)
   const [error, setError] = useState('')
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -226,7 +245,7 @@ export default function ScoreMap({ city, cityName, scores, title, gu, selected, 
             </pattern>
           </defs>
           <g ref={gRef} className="score-map-view">
-            <Shapes dongs={paths.dongs} scores={scores} gu={gu} />
+            <Shapes dongs={paths.dongs} scores={scores} gu={gu} colorOf={colorOf} />
             {selectedPath && <path d={selectedPath.d} className="dong-selected" />}
             {showLabels && <Labels dongs={paths.dongs} gu={gu} selected={selected} />}
           </g>
@@ -236,7 +255,7 @@ export default function ScoreMap({ city, cityName, scores, title, gu, selected, 
       {hover && hoverPath && (
         <div className="score-map-tip" style={{ left: hover.x, top: hover.y }} role="status">
           <b>{hoverPath.name}</b> <span className="opacity-70">{hoverPath.gu}</span>{' '}
-          {hoverScore === undefined ? '자료 부족' : `${hoverScore.toFixed(1)}점`}
+          {hoverScore === undefined ? emptyLabel : formatValue(hoverScore)}
           {hoverPath.note && <span className="opacity-70"> · {hoverPath.note}</span>}
         </div>
       )}
@@ -259,7 +278,7 @@ export default function ScoreMap({ city, cityName, scores, title, gu, selected, 
       <div className="pointer-events-none absolute bottom-5 left-5 z-10 rounded-2xl border border-line bg-garden-cream/90 px-4 py-3 shadow-[0_8px_24px_-12px_rgba(14,52,41,.35)] backdrop-blur-md">
         <p className="font-dm-mono text-[10px] tracking-[.1em] text-sub uppercase">{title}</p>
         <div className="mt-2 flex items-center gap-1">
-          {[...SCORE_STEPS].reverse().map((s) => (
+          {[...steps].reverse().map((s) => (
             <span key={s.label} className="flex flex-col items-center gap-1">
               <span className="h-2.5 w-9 rounded-[2px] border border-garden-deep/25" style={{ background: s.color }} />
               <span className="font-dm-mono text-[9px] text-sub">{s.label}</span>
@@ -269,7 +288,7 @@ export default function ScoreMap({ city, cityName, scores, title, gu, selected, 
             <svg className="h-2.5 w-9 rounded-[2px] border border-garden-deep/25" aria-hidden>
               <rect width="100%" height="100%" fill={EMPTY_FILL} />
             </svg>
-            <span className="font-dm-mono text-[9px] text-sub">자료 부족</span>
+            <span className="font-dm-mono text-[9px] text-sub">{emptyLabel}</span>
           </span>
         </div>
       </div>
@@ -287,7 +306,17 @@ export default function ScoreMap({ city, cityName, scores, title, gu, selected, 
 }
 
 // 동 도형: 점수·구가 바뀔 때만 다시 그린다 (마우스 이동으로 말풍선이 바뀔 때는 그대로)
-const Shapes = memo(function Shapes({ dongs, scores, gu }: { dongs: DongPath[]; scores: Map<string, number>; gu: string | null }) {
+const Shapes = memo(function Shapes({
+  dongs,
+  scores,
+  gu,
+  colorOf,
+}: {
+  dongs: DongPath[]
+  scores: Map<string, number>
+  gu: string | null
+  colorOf: (value: number) => string
+}) {
   return (
     <>
       {dongs.map((d) => {
@@ -298,7 +327,7 @@ const Shapes = memo(function Shapes({ dongs, scores, gu }: { dongs: DongPath[]; 
             key={d.code}
             d={d.d}
             className={`dong-shape ${gu && d.gu !== gu ? 'is-dim' : ''}`}
-            fill={score === undefined ? EMPTY_FILL : scoreColor(score)}
+            fill={score === undefined ? EMPTY_FILL : colorOf(score)}
             data-id={id}
             data-gu={d.gu}
           />

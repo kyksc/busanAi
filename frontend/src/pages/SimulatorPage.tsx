@@ -5,7 +5,7 @@ import PageHeading from '../components/garden/PageHeading'
 import ScoreMap from '../components/ScoreMap'
 import ShapChart from '../components/ShapChart'
 import { useAuth } from '../auth/auth'
-import { DONGS as FLOW_DONGS, formatCount } from '../lib/population'
+import { DONGS as FLOW_DONGS, formatCount, type BusanDong } from '../lib/population'
 import { CITIES, cityName, loadSimData, scoreColor, toPrediction, type City, type Score, type SimData } from '../lib/simulator'
 import { rise, stagger } from '../lib/transitions'
 import { useExplain } from '../lib/useExplain'
@@ -400,7 +400,7 @@ function Empty({
 
 // 같은 동의 유동인구 (유동인구 페이지와 같은 자료). 점수 계산에 쓴 값이 아니라 참고용이다
 function Flow({ dong }: { dong: string }) {
-  const flow = FLOW_DONGS.find((d) => d.name === dong)
+  const flow = (FLOW_DONGS.busan as BusanDong[]).find((d) => d.name === dong)
   if (!flow) return null
   const items = [
     { label: '방문', note: '오후', value: flow.visit.afternoon },
