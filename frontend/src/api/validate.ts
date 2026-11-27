@@ -1,4 +1,4 @@
-import type { ChatResponse, ExplainResponse, PredictResponse, ShapFactor } from '../types/api'
+import type { ChatResponse, ExplainResponse, PredictResponse, RiskGrade, ShapFactor } from '../types/api'
 
 // 백엔드 응답이 types/api.ts의 약속과 맞는지 실제로 확인한다.
 // TypeScript 타입은 실행 중에는 아무것도 검사하지 않아서, 필드 이름 하나만 달라도
@@ -58,6 +58,28 @@ function outline(v: Record<string, unknown>, path: string): [number, number][][]
   })
 }
 
+const GRADES: RiskGrade[] = ['매우 낮음', '낮음', '보통', '높음', '매우 높음']
+const LIVE_POP_LEVELS = ['많음', '보통', '적음'] as const
+
+/** 새 점수 공식 필드 (선택). 값이 있으면 형식을 확인하고, 없으면 넣지 않는다 */
+function riskFields(v: Record<string, unknown>, path: string): Partial<PredictResponse> {
+  if (v.ratio == null) return {}
+  const out: Partial<PredictResponse> = {
+    closureRisk: num(v, 'closureRisk', path),
+    industryAvg: num(v, 'industryAvg', path),
+    ratio: num(v, 'ratio', path),
+    sites: num(v, 'sites', path),
+  }
+  if (!GRADES.includes(v.grade as RiskGrade)) throw new ResponseFormatError(`${path}.grade`, GRADES.join('/'), v.grade)
+  out.grade = v.grade as RiskGrade
+  if (typeof v.reference !== 'boolean') throw new ResponseFormatError(`${path}.reference`, 'true/false', v.reference)
+  out.reference = v.reference
+  if (v.livePop != null) out.livePop = num(v, 'livePop', path)
+  if (LIVE_POP_LEVELS.includes(v.livePopLevel as (typeof LIVE_POP_LEVELS)[number]))
+    out.livePopLevel = v.livePopLevel as (typeof LIVE_POP_LEVELS)[number]
+  return out
+}
+
 /** 예측 결과 하나. 통과하면 약속한 필드만 골라 새 객체로 돌려준다 */
 export function parsePrediction(v: unknown, path = 'prediction'): PredictResponse {
   if (!isObject(v)) throw new ResponseFormatError(path, '객체', v)
@@ -70,6 +92,7 @@ export function parsePrediction(v: unknown, path = 'prediction'): PredictRespons
     positives: factors(v, 'positives', path),
     negatives: factors(v, 'negatives', path),
     ...(outline(v, path) ? { outline: outline(v, path) } : {}),
+    ...riskFields(v, path),
   }
 }
 

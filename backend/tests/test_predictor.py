@@ -1,12 +1,13 @@
 import pytest
 
 import predictor
-from conftest import SAMPLE_SCORES
+from conftest import SAMPLE_SCORES, SAMPLE_SEOUL_SCORES
 
 
 @pytest.fixture(autouse=True)
 def sample_scores():
-    predictor.load_area_scores(SAMPLE_SCORES)
+    # 서울도 작은 샘플 (실제 서울 점수표를 테스트마다 읽으면 한 번에 수십 초 → 전체 4분)
+    predictor.load_area_scores(SAMPLE_SCORES, SAMPLE_SEOUL_SCORES)
     yield
     predictor.load_area_scores(SAMPLE_SCORES.with_name("없는파일.json"))
 

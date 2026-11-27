@@ -27,17 +27,32 @@ def load(path: Path):
         if r.get("city", city) != city:
             raise SystemExit(f"{path}: 파일 city 와 다른 행이 있습니다: {r.get('city')}")
         gu = r["구"].removeprefix(f"{city} ")  # 예전 점수표처럼 '서울 중구' 로 와도 city 열로 나눈다
-        rows.append((city, gu, r["행정동"], r["업종"], bool(r["프랜차이즈"]), float(r["score"]), int(r["sites"]), version))
+        # 새 점수 공식(T_bc3h_all) 열은 있으면 넣고, 예전 점수표면 null
+        rows.append((city, gu, r["행정동"], r["업종"], bool(r["프랜차이즈"]), float(r["score"]), int(r["sites"]), version,
+                     r.get("폐업위험"), r.get("업종평균"), r.get("배수"), r.get("등급"), r.get("참고용"),
+                     r.get("생활인구_일평균"), r.get("생활인구_수준")))
     keys = {row[:5] for row in rows}
     if len(keys) != len(rows):
         raise SystemExit(f"{path}: (city, gu, dong, industry, franchise) 중복 {len(rows) - len(keys)}개")
     return city, version, rows
 
 
+COLUMNS = ("city, gu, dong, industry, franchise, score, sites, model_ver, "
+           "closure_risk, industry_avg, ratio, grade, reference, live_pop, live_pop_level")
+
+
+def literal(v):
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return quote(str(v))
+
+
 def values(row):
-    city, gu, dong, industry, franchise, score, sites, version = row
-    return (f"({quote(city)}, {quote(gu)}, {quote(dong)}, {quote(industry)}, {'true' if franchise else 'false'}, "
-            f"{score!r}, {sites}, {quote(version)})")
+    return "(" + ", ".join(literal(v) for v in row) + ")"
 
 
 def main():
@@ -59,7 +74,7 @@ def main():
                      "begin;"]
             if n == 1:
                 lines.append(f"delete from dong_prediction_scores where city = {quote(city)};")
-            lines.append("insert into dong_prediction_scores (city, gu, dong, industry, franchise, score, sites, model_ver) values")
+            lines.append(f"insert into dong_prediction_scores ({COLUMNS}) values")
             lines.append(",\n".join(values(row) for row in chunk) + ";")
             if n == len(chunks):  # 그 도시 마지막 파일: 행 수 확인
                 lines += ["do $$ begin",

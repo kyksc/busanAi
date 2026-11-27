@@ -4,15 +4,19 @@ from pathlib import Path
 # ==========================================
 # 동 × 업종 점수표 로드 (서버 시작 시 1회)
 # ==========================================
-# 모델 담당이 만든 model/area_scores.json (feature/model-training 브랜치, v3).
-# (구, 행정동, 업종, 프랜차이즈) → 점수(업종 안 동 백분위 0~100) + 요인 문장 상위 3개.
+# 모델 담당(동민님)이 만든 점수표. 2026-11-26 부터 전체 연도 모델 T_bc3h_all + 새 점수 공식 (model/t_bc3h_all/)
+#   (구, 행정동, 업종, 프랜차이즈) → 폐업위험·업종평균·배수·등급·자리 수·참고용·생활인구 + 요인 문장 상위 3개
+#   폐업위험 = (자리 수 × 동 평균 예측 폐업률 + 20 × 업종 평균) ÷ (자리 수 + 20)  ← 자리가 적으면 업종 평균 쪽으로 당긴다
+#   배수 = 폐업위험 ÷ 업종 평균 (1보다 작으면 업종 평균보다 덜 위험), 등급 경계 0.8 / 0.95 / 1.05 / 1.2
+#   score(0~100 동 순위)는 예전 화면 호환용으로만 남아 있다. 답변은 배수·등급으로 한다
 # 실행 위치(CWD)와 무관하게 repo 루트의 model/ 폴더를 가리킨다
 MODEL_DIR = Path(__file__).resolve().parent.parent / "model"
-AREA_SCORES_PATH = MODEL_DIR / "area_scores.json"  # 부산 (서빙 점수표. T_bc3h_seoul 부터 t_bc3h_seoul/busan 과 같은 파일)
-# 서울 점수표 (부산+서울 모델 T_bc3h_seoul, 구는 도시 이름을 뗀 값). 점수는 도시 안 백분위라 부산 점수와 직접 비교할 수 없다
-SEOUL_SCORES_PATH = MODEL_DIR / "t_bc3h_seoul" / "seoul" / "area_scores.json"
-# 골목형 별칭 구역(해리단길 등) 점수표 — scripts/build_alias_scores.py. 구역 모양·자리 수는 alias_areas.geojson
-ALIAS_SCORES_PATH = MODEL_DIR / "alias_scores.json"
+SCORE_DIR = MODEL_DIR / "t_bc3h_all"
+AREA_SCORES_PATH = SCORE_DIR / "busan" / "area_scores.json"
+# 서울 점수표 (구는 도시 이름을 뗀 값). 업종 평균이 도시마다 달라 부산·서울 배수는 각자 자기 도시 평균 대비다
+SEOUL_SCORES_PATH = SCORE_DIR / "seoul" / "area_scores.json"
+# 골목형 별칭 구역(해리단길 등) 점수표 — 동민님 스크립트가 동 점수표와 같이 만든다. 구역 모양·자리 수는 alias_areas.geojson
+ALIAS_SCORES_PATH = SCORE_DIR / "alias_scores.json"
 ALIAS_AREAS_PATH = Path(__file__).resolve().parent / "data" / "alias_areas.geojson"
 # 행정동 경계 (vuski/admdongkor 2026-07, 부산 206동, 약 5m 단순화 — data/raw/busan_dong_boundary/busan_dong.geojson 복사본)
 DONG_BOUNDARY_PATH = Path(__file__).resolve().parent / "data" / "busan_dong_boundary.geojson"
@@ -235,7 +239,27 @@ def predict_survival(dong: str, category: str, franchise: bool = False):
         "diffFromAvg": round(score - category_average[(city, category, franchise)], 1),  # 같은 도시 안 평균
         "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
         "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
+        **risk_fields(row),
     }
+
+GRADES = ("매우 낮음", "낮음", "보통", "높음", "매우 높음")  # 폐업 위험 등급 (낮을수록 좋다)
+
+def risk_fields(row: dict):
+    """새 점수 공식 필드 (T_bc3h_all). 예전 점수표처럼 없으면 빈 dict → 응답에서 빠진다 (score 로 답함)."""
+    if row.get("배수") is None:
+        return {}
+    fields = {
+        "closureRisk": round(float(row["폐업위험"]), 4),   # 1년 안 폐업 위험 (자리 적으면 업종 평균 쪽으로 당긴 값)
+        "industryAvg": round(float(row["업종평균"]), 4),   # 같은 도시·업종 평균
+        "ratio": round(float(row["배수"]), 2),             # 폐업위험 ÷ 업종평균
+        "grade": row["등급"],                               # 매우 낮음 / 낮음 / 보통 / 높음 / 매우 높음
+        "sites": int(row["sites"]),                         # 점수를 낸 같은 업종 자리 수
+        "reference": bool(row.get("참고용")),               # 자리 20곳 미만 → 참고용
+    }
+    if row.get("생활인구_일평균") is not None:  # 점수에는 섞지 않은 참고 정보 (2024년)
+        fields["livePop"] = int(row["생활인구_일평균"])
+        fields["livePopLevel"] = row.get("생활인구_수준")
+    return fields
 
 def predict_alias(area: str, category: str, franchise: bool = False):
     """구역 점수 (predict_survival 과 같은 구조, dong 자리에 구역 이름). 구역 안 같은 업종 자리가 적으면(10곳 미만) None."""
@@ -252,6 +276,7 @@ def predict_alias(area: str, category: str, franchise: bool = False):
         "diffFromAvg": round(score - category_average[("부산", category, franchise)], 1),  # 동 점수와 같은 잣대라 동 평균과 비교
         "positives": to_factors(row.get("positive") or row["positive_factors"], +1, used),
         "negatives": to_factors(row.get("negative") or row["negative_factors"], -1, used),
+        **risk_fields(row),
     }
 
 def dummy_prediction(dong: str, category: str):

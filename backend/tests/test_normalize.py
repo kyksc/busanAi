@@ -194,7 +194,7 @@ def test_every_seoul_score_dong_is_reachable():
     # 서울 점수표의 (구, 행정동) 은 전부 '구 동' 으로 찾을 수 있어야 한다
     import json
     from pathlib import Path
-    path = Path(__file__).resolve().parents[2] / "model" / "t_bc3h_seoul" / "seoul" / "area_scores.json"
+    path = Path(__file__).resolve().parents[2] / "model" / "t_bc3h_all" / "seoul" / "area_scores.json"
     rows = json.loads(path.read_text(encoding="utf-8"))["rows"]
     pairs = {(r["구"], r["행정동"]) for r in rows}
     for gu, dong in pairs:

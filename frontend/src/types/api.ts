@@ -10,15 +10,25 @@ export interface ShapFactor {
 
 /** POST /predict 응답 (F1 + F2) */
 export type City = '부산' | '서울'
+export type RiskGrade = '매우 낮음' | '낮음' | '보통' | '높음' | '매우 높음'
 
 export interface PredictResponse {
   dong: string // 부산 '전포1동' / 서울 '서울 강남구 신사동' (서울은 같은 동 이름이 여러 구에 있어 도시·구를 붙인다)
   category: string
   city?: City // 그 동이 있는 도시. 점수는 도시 안 순위라 부산·서울 점수끼리는 비교할 수 없다
-  score: number // 0~100
-  diffFromAvg: number // 같은 도시·업종 평균 대비 점수 차
+  score: number // 0~100. 2026-11-26 새 점수 공식부터는 예전 화면 호환용 순위 (보여 줄 값은 아래 ratio·grade)
+  diffFromAvg: number // 같은 도시·업종 평균 대비 점수 차 (호환용)
   positives: ShapFactor[] // 최대 3개
   negatives: ShapFactor[] // 최대 3개
+  /** 새 점수 공식 (model/t_bc3h_all). 예전 점수표면 없다 */
+  closureRisk?: number // 1년 안 폐업 위험 0~1 (자리가 적으면 업종 평균 쪽으로 당긴 값)
+  industryAvg?: number // 같은 도시·업종 평균 폐업 위험
+  ratio?: number // closureRisk ÷ industryAvg. 1보다 작으면 업종 평균보다 덜 위험
+  grade?: RiskGrade // 폐업 위험 등급 (낮을수록 좋다)
+  sites?: number // 점수를 낸 같은 업종 자리 수
+  reference?: boolean // 자리 20곳 미만 → 참고용
+  livePop?: number // 생활인구 일평균 (2024, 점수에는 안 섞음)
+  livePopLevel?: '많음' | '보통' | '적음'
   /** 별칭('해리단길', '남포')으로 물었을 때만: 지도를 맞출 범위. 고리 목록, 각 고리는 [위도, 경도] 목록.
    *  골목 구역이면 구역 다각형, 동 점수로 답한 별칭이면 연결된 행정동 경계. 일반 동 검색은 없다 */
   outline?: [number, number][][]
