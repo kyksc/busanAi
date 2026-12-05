@@ -108,6 +108,10 @@ python scripts/build_seoul_dong_table.py
    만든 SQL 을 SQL Editor 에서 실행하고 스크립트를 다시 돌려 모두 0 인지 확인한다 (깨진 글자가 아닌 차이면 표를 다시 만들라고 알려 준다)
 4. `sql/supabase_3_verify.sql`: 도시별 행 수 확인
 
+CSV 만 고쳐서 다시 넣을 때 (표 정의는 같음, 2026-11-25 상철님 11-24 정리본으로 실행·검증 완료):
+`sql/supabase_6_empty_data_tables.sql` 로 데이터 표 5개만 비우고 (점수표·로그인 표는 그대로) 3·4번을 다시 한다.
+이때도 대시보드 import 로 한글이 깨졌다 (stores 588행, closure_stats 30행, dong_population 1행) → 위 스크립트로 고침
+
 `dong_prediction_scores` 는 점수표 모양으로 바꿨다 (`sql/supabase_5_scores_table.sql`): 프랜차이즈 여부별 점수가 2개라 `franchise` 를 기본키에 넣고,
 `grid_count` → `sites`(자리 수), `survival_prob` 는 뺐다. 모델이 바뀌면 SQL 을 다시 만들어 번호 순서대로 SQL Editor 에서 실행한다
 (도시마다 첫 파일이 그 도시 행을 먼저 지운다. 나온 SQL 은 커밋하지 않는다):
