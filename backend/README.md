@@ -57,6 +57,7 @@ cp .env.example .env
 | `GEMINI_MODEL_LITE` | 의도 분류·슬롯 추출 (필수). 권장 `gemini-3.5-flash-lite` |
 | `GEMINI_MODEL_MAIN` | 답변 생성. 권장 `gemini-3.5-flash`. 비우면 템플릿 답변 |
 | `FRONTEND_ORIGINS` | CORS 허용 도메인, 콤마 구분 (배포 시 Vercel 도메인 추가) |
+| `ANSWER_STYLE` | 채팅 답변 형식. 비우거나 `score` = 0~100 점수 (채팅 결과 카드와 같게, 기본). `risk` = 배수·등급 (카드도 바꾸기로 하면) |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | 로그인 검증. **둘 다 비우면 검증을 끈다** (로컬 개발용). 배포 시 필수. service_role 키는 넣지 않는다 |
 
 > 무료 등급은 **모델별 분당 15회** 제한이다. `/chat` 1번 = LITE 1회 + MAIN 1회.
@@ -150,7 +151,9 @@ python scripts/build_score_sql.py ../model/t_bc3h_all/busan/area_scores.json ../
 ### 답변 생성 규칙 (`llm.generate_answer`)
 - LLM 에는 점수·평균 대비 차·요인 문장만 준다. `value`(SHAP 값)는 주지 않는다.
 - 점수를 확률·생존율(%)로 바꿔 말하지 않고, 요인을 인과로 단정하지 않는다 (데이터팀 serving_guide 주의사항).
-- **새 점수 공식(배수·등급)** 점수표면 LLM 에 `ratio`·`grade`·`sites`·`reference`·`livePopLevel` 만 주고 0~100 `score`·폐업 확률 값은 주지 않는다.
+- 답변 형식은 `.env` 의 `ANSWER_STYLE` (2026-12-03: 채팅 카드가 점수를 보여 줘서 기본은 점수, 조건 분석 화면만 배수·등급).
+  점수로 답할 때도 새 점수표의 `reference`(자리 20곳 미만)면 "자리가 N곳뿐이라 참고용" 이라고 밝힌다
+- `ANSWER_STYLE=risk` 이고 **새 점수 공식(배수·등급)** 점수표면 LLM 에 `ratio`·`grade`·`sites`·`reference`·`livePopLevel` 만 주고 0~100 `score`·폐업 확률 값은 주지 않는다.
   "업종 평균의 1.06배로 '높음' 등급" 처럼 말하고, 자리 20곳 미만(`reference`)이면 "참고용" 이라고 꼭 말한다.
   생활인구는 점수 계산에 안 들어가서 이유로 쓰지 않는다. 템플릿도 같은 형식 (여러 동이면 배수가 낮은 순서)
   예전 점수표(새 필드 없음)면 예전처럼 점수로 답한다 (테스트 샘플)
