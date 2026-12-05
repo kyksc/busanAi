@@ -19,7 +19,8 @@ MAX_COMPARE_DONGS = 3  # 사용자가 직접 나열한 동네는 3곳까지 ('�
 GREETING = ("안녕하세요! 저는 부산·서울 상권 분석 AI 'bizu'입니다. 분석하고 싶은 동네와 업종을 말씀해주세요! 😊\n"
             "(예: 서면 치킨집 어때?, 서울 역삼동 카페)")
 # 점수는 도시마다 따로 매긴 순위라 부산 점수와 서울 점수는 직접 비교할 수 없다 (두 도시 동이 같이 나올 때 붙인다)
-MIXED_CITY_NOTICE = "폐업 위험 배수·등급은 각 도시의 같은 업종 평균을 기준으로 매겨서, 부산과 서울은 서로 직접 비교할 수 없어요."
+MIXED_CITY_NOTICE = "점수는 같은 도시 안에서 동끼리 비교한 순위라, 부산 점수와 서울 점수는 서로 직접 비교할 수 없어요."
+MIXED_CITY_NOTICE_RISK = "폐업 위험 배수·등급은 각 도시의 같은 업종 평균을 기준으로 매겨서, 부산과 서울은 서로 직접 비교할 수 없어요."
 # PRD 9장 브랜드 문구. LLM 이 아니라 서버가 고정 문구로 붙인다 (면책 문구는 프론트 결과 화면에 있음)
 BRAND_NOTICE = (
     "개별 브랜드(특정 프랜차이즈 상호)별 차이는 예측하지 않아요. "
@@ -212,13 +213,14 @@ def risk_template_answer(predictions: list[dict], missing: str):
 def template_answer(predictions: list[dict], no_data: list[str] = ()):
     # Gemini 답변 생성이 불가할 때 쓰는 기본 답변. 도구 결과 숫자만 사용하고, 동 개수와 상관없이 전부 나열한다
     missing = f" 데이터 부족(자리 5곳 미만): {', '.join(no_data)}." if no_data else ""
-    if predictions and all(p.get("ratio") is not None for p in predictions):
+    if llm.uses_risk_answers(predictions):  # ANSWER_STYLE=risk 일 때만 배수·등급 (기본은 점수, 채팅 카드와 같게)
         return risk_template_answer(predictions, missing)
 
     def one(p):  # 동 1곳 답변과 같은 문장 — 여러 동이면 동마다 이 문장을 한 줄씩 붙인다
         diff = p["diffFromAvg"]
         vs = "와 비슷합니다" if abs(diff) < 1 else f"보다 {abs(diff)}점 {'높습니다' if diff > 0 else '낮습니다'}"
-        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}."
+        note = f" 다만 자리가 {p['sites']}곳뿐이라 참고용으로 봐 주세요." if p.get("reference") else ""
+        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}.{note}"
 
     if len(predictions) == 1:
         return one(predictions[0]) + missing
@@ -391,7 +393,7 @@ def chat_with_ai(request: ChatRequest):
     answer = (llm.generate_answer(request.message, predictions, analyzed.franchise, no_data)
               or template_answer(predictions, no_data))
     if len({p.get("city", "부산") for p in predictions}) > 1:
-        notes.append(MIXED_CITY_NOTICE)
+        notes.append(MIXED_CITY_NOTICE_RISK if llm.uses_risk_answers(predictions) else MIXED_CITY_NOTICE)
     if analyzed.mentions_brand:
         notes.append(BRAND_NOTICE)
     reply = "\n\n".join([*groups, answer, *notes])

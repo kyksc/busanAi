@@ -39,6 +39,9 @@ THINKING_LEVEL = "MINIMAL"
 # 2026-11-15 측정: Flash 답변이 45~54초 걸린 적이 있다(503 후 재시도 포함) → 기한을 넘기면 재시도하지 않고 다음 단계로
 ANALYZE_DEADLINE_S = 8.0   # 의도 분류(Flash-Lite) 전체. 넘기면 None → /chat 503
 ANSWER_DEADLINE_S = 18.0   # 답변 생성 전체 (Flash → Flash-Lite). 넘기면 None → 템플릿 답변
+# 답변 형식: "score" = 예전처럼 0~100 점수 (채팅 결과 카드가 점수를 보여 줘서 기본값, 2026-12-03 정훈님 의견)
+#            "risk"  = 새 점수 공식의 배수·등급 ('업종 평균의 1.06배로 높음 등급'). 카드도 배수·등급으로 바꾸기로 하면 .env 에 ANSWER_STYLE=risk
+RISK_ANSWERS = os.getenv("ANSWER_STYLE", "score").strip().lower() == "risk"
 LITE_RESERVE_S = 5.0       # 답변 기한 중 Flash-Lite 폴백용으로 남겨 두는 시간
 MIN_ATTEMPT_S = 1.5        # 남은 시간이 이보다 짧으면 새 호출을 시작하지 않는다
 MIN_REQUEST_TIMEOUT_MS = 10_000  # Gemini API 가 받는 최소 요청 기한 ('Minimum allowed deadline is 10s', 2026-11-15 확인)
@@ -191,14 +194,14 @@ def dongs_covered(reply: str, tool_result: dict):
     names = [p["dong"] for p in tool_result.get("predictions", [])] + list(tool_result.get("noData", []))
     return all(name in reply or name.removeprefix("서울 ") in reply for name in names)
 
-def _for_llm(prediction: dict):
+def _for_llm(prediction: dict, risk: bool = False):
     # LLM 에는 점수와 요인 문장만 준다. value(SHAP 값)는 숫자 근거로 오해를 부르므로 뺀다
     base = {
         "dong": prediction["dong"],
         "city": prediction.get("city", "부산"),
         "category": prediction["category"],
     }
-    if prediction.get("ratio") is not None:
+    if risk:
         # 새 점수 공식 (T_bc3h_all): 배수·등급으로 말하게 한다. 0~100 score 와 폐업 확률 값은 주지 않는다
         # (score 는 호환용 순위라 섞이면 헷갈리고, 확률은 '영업 0년·면적 중앙값' 가정이라 %로 말하면 과하게 들린다)
         base |= {"ratio": prediction["ratio"], "grade": prediction["grade"], "sites": prediction["sites"],
@@ -207,6 +210,8 @@ def _for_llm(prediction: dict):
             base["livePopLevel"] = prediction["livePopLevel"]
     else:
         base |= {"score": prediction["score"], "diffFromAvg": prediction["diffFromAvg"]}
+        if prediction.get("reference") is not None:  # 새 점수표면 점수로 답해도 자리가 적은 동은 참고용이라고 밝힌다 (가락동 100점 문제)
+            base |= {"sites": prediction["sites"], "reference": prediction["reference"]}
     return base | {
         "positives": [f["label"] for f in prediction["positives"]],
         "negatives": [f["label"] for f in prediction["negatives"]],
@@ -251,17 +256,21 @@ RISK_MIXED_CITY_RULES = """
     - 부산과 서울 동이 같이 있습니다. ratio 는 각 도시의 업종 평균 대비라 부산과 서울의 ratio 를 서로 비교하지 마세요.
       도시별로 나눠서 말하고, 같은 도시 안에서만 어디가 덜 위험한지 비교하세요."""
 
+def uses_risk_answers(predictions: list[dict]):
+    """배수·등급으로 답할지: ANSWER_STYLE=risk 이고 모든 동에 새 점수 공식 값이 있을 때만."""
+    return RISK_ANSWERS and bool(predictions) and all(p.get("ratio") is not None for p in predictions)
+
 def generate_answer(user_message: str, predictions: list[dict], franchise: bool = False, no_data: list[str] | None = None):
     """자연어 답변. 모델이 없거나, 실패하거나, 근거 없는 숫자를 말하거나, 동을 빠뜨리면 None → 호출부에서 템플릿 사용.
     no_data: 같은 업종 자리가 5곳 미만이라 점수가 없는 동 (답변에서 '데이터 부족'으로 말해야 함)."""
     if client is None or not main_model_name:
         return None
-    tool_result = {"franchise": franchise, "predictions": [_for_llm(p) for p in predictions]}
+    risk = uses_risk_answers(predictions)
+    tool_result = {"franchise": franchise, "predictions": [_for_llm(p, risk) for p in predictions]}
     if no_data:
         tool_result["noData"] = list(no_data)
     many = len(predictions) + len(no_data or []) > 1
     mixed = len({p.get("city", "부산") for p in predictions}) > 1
-    risk = bool(predictions) and all(p.get("ratio") is not None for p in predictions)
     if risk:
         reading = RISK_READING
         rules = (RISK_MANY_DONGS_RULES if many else "") + (RISK_MIXED_CITY_RULES if mixed else "") + RISK_RULES
@@ -272,6 +281,11 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
     - positives: 점수를 올린 요인, negatives: 점수를 내린 요인 (모델이 만든 문장)"""
         rules = (MANY_DONGS_RULES if many else "") + (MIXED_CITY_RULES if mixed else "") + """
     - score 를 확률·성공률·생존율(%)로 바꿔 말하지 마세요. "점"으로만 말하세요."""
+        if any(p.get("reference") for p in predictions):
+            reading += """
+    - sites: 그 동에서 점수를 낸 같은 업종 가게 자리 수, reference: true 면 자리가 20곳 미만이라 참고용"""
+            rules += """
+    - reference 가 true 인 동은 "자리가 {sites}곳뿐이라 참고용" 이라고 꼭 말하세요 (자리가 적으면 점수가 한쪽으로 쏠리기 쉽습니다)."""
     prompt = f"""
     당신은 부산·서울 상권 분석 AI 'bizu'입니다. 아래 [분석 결과] JSON 만 근거로 사용자 질문에 답하세요.
 
