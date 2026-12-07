@@ -256,16 +256,19 @@ RISK_MIXED_CITY_RULES = """
     - 부산과 서울 동이 같이 있습니다. ratio 는 각 도시의 업종 평균 대비라 부산과 서울의 ratio 를 서로 비교하지 마세요.
       도시별로 나눠서 말하고, 같은 도시 안에서만 어디가 덜 위험한지 비교하세요."""
 
-def uses_risk_answers(predictions: list[dict]):
-    """배수·등급으로 답할지: ANSWER_STYLE=risk 이고 모든 동에 새 점수 공식 값이 있을 때만."""
-    return RISK_ANSWERS and bool(predictions) and all(p.get("ratio") is not None for p in predictions)
+def uses_risk_answers(predictions: list[dict], force: bool = False):
+    """배수·등급으로 답할지: (ANSWER_STYLE=risk 또는 force) 이고 모든 동에 새 점수 공식 값이 있을 때만.
+    force: /explain(조건 분석)처럼 화면이 배수·등급을 보여 주는 곳은 ANSWER_STYLE 과 상관없이 배수·등급으로 답한다."""
+    return (RISK_ANSWERS or force) and bool(predictions) and all(p.get("ratio") is not None for p in predictions)
 
-def generate_answer(user_message: str, predictions: list[dict], franchise: bool = False, no_data: list[str] | None = None):
+def generate_answer(user_message: str, predictions: list[dict], franchise: bool = False, no_data: list[str] | None = None,
+                    force_risk: bool = False):
     """자연어 답변. 모델이 없거나, 실패하거나, 근거 없는 숫자를 말하거나, 동을 빠뜨리면 None → 호출부에서 템플릿 사용.
-    no_data: 같은 업종 자리가 5곳 미만이라 점수가 없는 동 (답변에서 '데이터 부족'으로 말해야 함)."""
+    no_data: 같은 업종 자리가 5곳 미만이라 점수가 없는 동 (답변에서 '데이터 부족'으로 말해야 함).
+    force_risk: True 면 ANSWER_STYLE 과 상관없이 배수·등급으로 답한다 (/explain)."""
     if client is None or not main_model_name:
         return None
-    risk = uses_risk_answers(predictions)
+    risk = uses_risk_answers(predictions, force_risk)
     tool_result = {"franchise": franchise, "predictions": [_for_llm(p, risk) for p in predictions]}
     if no_data:
         tool_result["noData"] = list(no_data)

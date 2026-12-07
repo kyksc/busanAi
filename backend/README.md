@@ -57,7 +57,7 @@ cp .env.example .env
 | `GEMINI_MODEL_LITE` | 의도 분류·슬롯 추출 (필수). 권장 `gemini-3.5-flash-lite` |
 | `GEMINI_MODEL_MAIN` | 답변 생성. 권장 `gemini-3.5-flash`. 비우면 템플릿 답변 |
 | `FRONTEND_ORIGINS` | CORS 허용 도메인, 콤마 구분 (배포 시 Vercel 도메인 추가) |
-| `ANSWER_STYLE` | 채팅 답변 형식. 비우거나 `score` = 0~100 점수 (채팅 결과 카드와 같게, 기본). `risk` = 배수·등급 (카드도 바꾸기로 하면) |
+| `ANSWER_STYLE` | `/chat` 답변 형식. 비우거나 `score` = 0~100 점수 (채팅 결과 카드와 같게, 기본). `risk` = 배수·등급 (카드도 바꾸기로 하면). `/explain` 은 이 값과 상관없이 항상 배수·등급 |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | 로그인 검증. **둘 다 비우면 검증을 끈다** (로컬 개발용). 배포 시 필수. service_role 키는 넣지 않는다 |
 
 > 무료 등급은 **모델별 분당 15회** 제한이다. `/chat` 1번 = LITE 1회 + MAIN 1회.
@@ -91,7 +91,7 @@ python eval/run_eval.py   # 의도·슬롯 정확도 (실제 Gemini 호출, 질�
 ```bash
 python scripts/build_dong_table.py
 ```
-서울 표는 모델 행정동 목록(`model/t_bc3h_seoul/seoul/dongs.json`)이 바뀌었을 때만. 서울 원본이 git 에 없어서
+서울 표는 모델 행정동 목록(`model/t_bc3h_seoul/seoul/dongs.json`, T_bc3h_all도 같은 동·업종 조합)이 바뀌었을 때만. 서울 원본이 git 에 없어서
 Supabase `stores`(서울, 2025-12)에서 좌표·점포 수·법정동을 읽는다 (`.env` 의 anon 키, 읽기만. 약 3분):
 ```bash
 python scripts/build_seoul_dong_table.py
@@ -155,9 +155,10 @@ python scripts/build_score_sql.py ../model/t_bc3h_all/busan/area_scores.json ../
 ### 답변 생성 규칙 (`llm.generate_answer`)
 - LLM 에는 점수·평균 대비 차·요인 문장만 준다. `value`(SHAP 값)는 주지 않는다.
 - 점수를 확률·생존율(%)로 바꿔 말하지 않고, 요인을 인과로 단정하지 않는다 (데이터팀 serving_guide 주의사항).
-- 답변 형식은 `.env` 의 `ANSWER_STYLE` (2026-12-03: 채팅 카드가 점수를 보여 줘서 기본은 점수, 조건 분석 화면만 배수·등급).
+- `/chat` 답변 형식은 `.env` 의 `ANSWER_STYLE` (2026-12-03: 채팅 카드가 점수를 보여 줘서 기본은 점수).
+  `/explain`(조건 분석)은 카드가 배수·등급을 보여 주므로 `ANSWER_STYLE` 과 상관없이 항상 배수·등급 (`force_risk=True`, 2026-12-07).
   점수로 답할 때도 새 점수표의 `reference`(자리 20곳 미만)면 "자리가 N곳뿐이라 참고용" 이라고 밝힌다
-- `ANSWER_STYLE=risk` 이고 **새 점수 공식(배수·등급)** 점수표면 LLM 에 `ratio`·`grade`·`sites`·`reference`·`livePopLevel` 만 주고 0~100 `score`·폐업 확률 값은 주지 않는다.
+- `ANSWER_STYLE=risk`(또는 `/explain`) 이고 **새 점수 공식(배수·등급)** 점수표면 LLM 에 `ratio`·`grade`·`sites`·`reference`·`livePopLevel` 만 주고 0~100 `score`·폐업 확률 값은 주지 않는다.
   "업종 평균의 1.06배로 '높음' 등급" 처럼 말하고, 자리 20곳 미만(`reference`)이면 "참고용" 이라고 꼭 말한다.
   생활인구는 점수 계산에 안 들어가서 이유로 쓰지 않는다. 템플릿도 같은 형식 (여러 동이면 배수가 낮은 순서)
   예전 점수표(새 필드 없음)면 예전처럼 점수로 답한다 (테스트 샘플)
@@ -180,7 +181,7 @@ python scripts/build_score_sql.py ../model/t_bc3h_all/busan/area_scores.json ../
 ```ts
 {
   prediction: PredictResponse  // /predict 와 같은 값 → 채팅·결과 화면과 점수가 같다
-  reply: string                // 점수 설명 (Gemini 답변 모델, 실패하면 템플릿)
+  reply: string                // 배수·등급 설명 (Gemini 답변 모델, 실패하면 템플릿). 예전 점수표면 점수로
 }
 ```
 - 동·업종이 이미 정해져 있으므로 질문 해석(Flash-Lite)을 건너뛴다. 1번 = MAIN 1회 (MAIN 실패 시 LITE).

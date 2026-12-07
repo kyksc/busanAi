@@ -210,10 +210,10 @@ def risk_template_answer(predictions: list[dict], missing: str):
             f"{', 도시마다 자기 도시 평균 대비' if len(by_city) > 1 else ''}): {' / '.join(order)}.")
     return f"{head}{missing}\n\n{lines}"
 
-def template_answer(predictions: list[dict], no_data: list[str] = ()):
+def template_answer(predictions: list[dict], no_data: list[str] = (), force_risk: bool = False):
     # Gemini 답변 생성이 불가할 때 쓰는 기본 답변. 도구 결과 숫자만 사용하고, 동 개수와 상관없이 전부 나열한다
     missing = f" 데이터 부족(자리 5곳 미만): {', '.join(no_data)}." if no_data else ""
-    if llm.uses_risk_answers(predictions):  # ANSWER_STYLE=risk 일 때만 배수·등급 (기본은 점수, 채팅 카드와 같게)
+    if llm.uses_risk_answers(predictions, force_risk):  # ANSWER_STYLE=risk 이거나 /explain 일 때 배수·등급 (기본은 점수, 채팅 카드와 같게)
         return risk_template_answer(predictions, missing)
 
     def one(p):  # 동 1곳 답변과 같은 문장 — 여러 동이면 동마다 이 문장을 한 줄씩 붙인다
@@ -276,12 +276,14 @@ def predict(request: PredictRequest):
 
 # 조건 분석 페이지(/simulator)용. 고른 조건을 그대로 받으므로 질문 해석(Flash-Lite)을 건너뛰고 답변 모델만 부른다.
 # 그 페이지가 점수표의 업종 전부(38개)를 보여 주므로 4개로 막지 않는다. Gemini 가 안 되면 503 대신 템플릿 답변
+# 조건 분석 카드가 배수·등급을 보여 주므로 답변도 ANSWER_STYLE 과 상관없이 배수·등급으로 한다 (점수표에 배수가 없으면 점수로)
 @app.post("/explain", response_model=ExplainResponse, response_model_exclude_none=True, dependencies=[Depends(auth.require_user)])
 def explain(request: PredictRequest):
     prediction = checked_prediction(request)
     shop = "프랜차이즈" if request.franchise else "개인"
     question = f"{prediction['dong']} {shop} {prediction['category']} 창업 전망을 알려 주세요."
-    reply = llm.generate_answer(question, [prediction], request.franchise) or template_answer([prediction])
+    reply = (llm.generate_answer(question, [prediction], request.franchise, force_risk=True)
+             or template_answer([prediction], force_risk=True))
     return ExplainResponse(prediction=prediction, reply=reply)
 
 # Gemini 호출이 동기 함수라서 async 가 아닌 def 로 둔다 (FastAPI 가 스레드풀에서 실행 → 이벤트 루프 블로킹 방지)

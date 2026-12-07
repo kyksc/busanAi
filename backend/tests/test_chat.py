@@ -718,3 +718,31 @@ def test_default_answer_prompt_has_score_and_reference(api, gemini, monkeypatch)
     prompt = gemini.calls[1]["contents"]
     assert '"score": 13.0' in prompt and '"reference": true' in prompt and '"ratio"' not in prompt
     assert "참고용" in prompt
+
+
+# ---------- /explain 은 ANSWER_STYLE 과 상관없이 배수·등급 (조건 분석 카드가 배수·등급을 보여 줌) ----------
+
+def test_explain_answers_with_ratio_even_in_default_style(api, gemini, monkeypatch):
+    monkeypatch.setattr(llm, "RISK_ANSWERS", False)  # 기본 ANSWER_STYLE=score
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
+    answer = "전포1동 카페는 업종 평균의 1.06배로 '높음' 등급이에요."
+    gemini.responses = [answer]
+    body = api.post("/explain", json={"dong": "전포1동", "category": "카페"}).json()
+    prompt = gemini.calls[0]["contents"]
+    assert '"ratio": 1.06' in prompt and '"score"' not in prompt
+    assert body["reply"] == answer
+
+
+def test_explain_template_uses_ratio_in_default_style(api, monkeypatch):
+    monkeypatch.setattr(llm, "RISK_ANSWERS", False)
+    monkeypatch.setattr(llm, "client", None)
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
+    reply = api.post("/explain", json={"dong": "전포1동", "category": "카페"}).json()["reply"]
+    assert reply.startswith("전포1동 카페: 1년 안 폐업 위험이 같은 업종 평균의 1.06배로 '높음' 등급이에요.")
+
+
+def test_chat_keeps_score_while_explain_uses_ratio(api, gemini, monkeypatch):
+    monkeypatch.setattr(llm, "RISK_ANSWERS", False)
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), *[RuntimeError("x")] * 6]
+    assert chat(api, "전포1동 카페").json()["reply"].startswith("전포1동 카페의 점수는 13.0점")
