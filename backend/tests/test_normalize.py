@@ -246,3 +246,11 @@ def test_legal_dong_split_by_ga_is_found_by_base_name(query, places):
     result = resolve_dong(query)
     assert result.status == "legal_group"
     assert sorted(result.dongs) == sorted(places)
+
+
+def test_old_busan_name_daesin():
+    # 옛 대신동(1957년 동·서대신동으로 나뉨) → 부산 6개 동. 서울 법정동 대신동은 '서울 대신동' 으로
+    busan = resolve_dong("대신동")
+    assert busan.alias and sorted(busan.dongs) == ["동대신1동", "동대신2동", "동대신3동", "서대신1동", "서대신3동", "서대신4동"]
+    assert sorted(resolve_dong("부산 대신동").dongs) == sorted(busan.dongs)
+    assert resolve_dong("서울 대신동").dong == "서울 서대문구 신촌동"

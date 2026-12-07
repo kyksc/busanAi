@@ -70,11 +70,20 @@ def test_answer_falls_back_to_lite_when_main_is_down(api, gemini):
     overloaded = errors.ServerError(503, {"error": {"code": 503, "message": "overloaded", "status": "UNAVAILABLE"}})
     gemini.responses = [
         AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"),
-        overloaded, overloaded, overloaded,
+        overloaded,
         "전포1동 카페는 8.7점이에요.",
     ]
     assert chat(api, "전포1동 카페").json()["reply"] == "전포1동 카페는 8.7점이에요."
-    assert [c["model"] for c in gemini.calls] == ["fake-lite"] + ["fake-main"] * 3 + ["fake-lite"]
+    # 503(과부하)이면 Flash 를 다시 보내지 않고 바로 Flash-Lite 로 (예전엔 Flash 3번 → 4~10초 버림)
+    assert [c["model"] for c in gemini.calls] == ["fake-lite", "fake-main", "fake-lite"]
+
+
+def test_same_question_uses_cached_answer(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), "전포1동 카페는 8.7점이에요."]
+    first = chat(api, "전포1동 카페 어때요").json()["reply"]
+    second = chat(api, "전포1동 카페 어때요").json()["reply"]
+    assert first == second == "전포1동 카페는 8.7점이에요."
+    assert len(gemini.calls) == 2  # 두 번째는 분석·답변 모두 기억한 결과 (Gemini 안 부름)
 
 
 def test_compare_answer_may_use_score_gap(api, gemini):
@@ -746,3 +755,17 @@ def test_chat_keeps_score_while_explain_uses_ratio(api, gemini, monkeypatch):
     monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), *[RuntimeError("x")] * 6]
     assert chat(api, "전포1동 카페").json()["reply"].startswith("전포1동 카페의 점수는 13.0점")
+
+
+def test_legal_name_resolved_to_other_admin_dong_is_explained(api, gemini, monkeypatch):
+    # '용두동'(법정동) → 행정동 용신동: 다른 동 이름으로 답하는 이유를 먼저 밝힌다
+    monkeypatch.setitem(predictor.area_scores, ("서울 동대문구 용신동", "카페", False),
+                        {**RISK_ROW, "구": "동대문구", "행정동": "용신동"})
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["용두동"], category="카페"), *[RuntimeError("x")] * 6]
+    reply = chat(api, "용두동 카페").json()["reply"]
+    assert reply.startswith("'용두동'은(는) 행정동 서울 동대문구 용신동에 속해 있어")
+
+
+def test_same_name_admin_dong_has_no_extra_note(api, gemini):
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["부산 전포1동"], category="카페"), *[RuntimeError("x")] * 6]
+    assert chat(api, "부산 전포1동 카페").json()["reply"].startswith("전포1동 카페의 점수는")
