@@ -199,10 +199,12 @@ export function enableSmoothWheelZoom(kakao: Kakao, map: KakaoMap, box: HTMLElem
   }
 }
 
-/** "전포동" 같은 동 이름을 부산 안의 좌표로 바꾼다. 주소 검색이 실패하면 키워드 검색으로 한 번 더 찾는다 */
+/** "전포동" 같은 동 이름을 좌표로 바꾼다. 주소 검색이 실패하면 키워드 검색으로 한 번 더 찾는다
+ *  부산 동은 이름만 오므로 '부산 '을 붙이고, 서울 동은 '서울 서대문구 신촌동'처럼 도시·구가 이미 붙어 와서 그대로 쓴다
+ *  (예전엔 '부산 서울 서대문구 신촌동'이 되어 주소 검색이 실패하고, 키워드 검색 첫 결과인 식당 '철길부산집 신촌점'이 중심이 됐다) */
 export function geocodeDong(kakao: Kakao, dong: string): Promise<KakaoLatLng | null> {
   const { services, LatLng } = kakao.maps
-  const query = `부산 ${dong}`
+  const query = dong.startsWith('서울 ') ? dong : `부산 ${dong}`
   const toLatLng = (r: GeocodeResult) => new LatLng(Number(r.y), Number(r.x))
 
   return new Promise((resolve) => {
