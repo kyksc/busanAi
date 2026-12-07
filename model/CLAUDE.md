@@ -105,7 +105,9 @@
 - 서빙 모델 교체 (2026-11-01): 팀 결정(서비스도 38업종)에 따라 `model/` 기본값을 T_tuned_all로 바꿈 (`model/t_tuned_all/`의 json·모델을 복사). 이전 v3 파일은 `model/v3/`에 보관. 백엔드(`feature/backend`)는 `model/area_scores.json`을 읽으므로 코드 수정 없이 38업종 점수. 10번 노트북(v3 저장)은 `model/`에 쓰므로 다시 실행하면 덮어씀
 - 서빙 모델 교체 (2026-11-06): `model/` 기본값을 T_bc3h(61피처, 건물 확인 점포로 학습)로 바꿈 (`model/t_bc3h/`의 json·모델을 복사). test 비교(건물 정상 점포) 39피처 0.6344 → 61피처 0.6385, +0.0041 [+0.0018, +0.0067] (`notebooks/experiments.md`). 이전 39피처는 `model/t_tuned_all/`에 보관. `predict()`로 T_bc3h를 쓰려면 건물·병원·비용대비수요 값을 입력해야 함 (없으면 KeyError). 백엔드는 `area_scores.json`만 읽음
 - 서빙 모델 교체 (2026-11-16): 서울 서비스를 위해 부산·서울 모두 상철님 T_bc3h_seoul(부산+서울 합쳐 학습, 61피처)을 쓴다. `scripts/make_bc3h_seoul_serving.py`가 도시별 기준표·점수표를 `model/t_bc3h_seoul/{busan,seoul}/`에 만들고, `model/` 기본값(부산)은 `busan/`의 json을 복사 (`features.json`의 `model_files`만 `model/` 기준 경로로). 서울은 `model/t_bc3h_seoul/seoul/`. 백분위는 도시별로 계산 (그래야 상철님 AUC와 같다). 부산 test 0.6385로 이전 T_bc3h와 같고, 부산 동 점수는 평균 11.3점 바뀜 (순위 상관 서비스 4업종 0.86~0.90). 별칭 구역 점수표(`model/alias_scores.json`, 정훈 PR #8)는 서빙 모델 기준이라 다시 만들어야 함
-- 동 × 업종 점수표 `model/area_scores.json` (`notebooks/11_area_scores.ipynb`): 백엔드가 동 이름만 받을 때 쓴다. 점수는 같은 업종·같은 프랜차이즈 설정 안 동 백분위. 방식 확정은 팀 결정 대기
+- 새 점수 공식·전체 연도 모델 (2026-11-26, PR #13): 동민님 `scripts/train_all_years.py`·`scripts/make_score_tables.py` → `model/t_bc3h_all/{busan,seoul}/area_scores.json`, `model/t_bc3h_all/alias_scores.json`. 관측 2020~2024 전부 학습 (test까지 학습에 들어가 성능은 같은 설정의 2020~2022 모델 test 부산 0.6385·서울 0.6620으로 보고). 폐업위험 = (자리 × 동 평균 + 20 × 업종 평균) ÷ (자리 + 20), 배수 = ÷ 업종 평균, 등급 경계 0.8/0.95/1.05/1.2, 자리 20곳 미만 참고용. `score`(0~100)는 호환용 순위
+- 서빙 점수표 교체 (2026-12-07, 로컬 develop에 토토님 `feature/score-formula-v2` 병합, 원격 미반영): 백엔드 `predictor.py`가 `model/` 기본 파일이 아니라 `model/t_bc3h_all/`을 직접 읽는다. 조건 분석(`frontend/public/data/simulator_*.json`)도 T_bc3h_all. `model/area_scores.json`·`model/alias_scores.json`(T_bc3h_seoul)은 이제 백엔드가 읽지 않는 예전 파일 → 정리 여부 팀 결정
+- 동 × 업종 점수표 `model/area_scores.json` (`notebooks/11_area_scores.ipynb`): 처음 만든 동 이름용 점수표 (같은 업종·같은 프랜차이즈 설정 안 동 백분위). 지금 점수 방식은 위 새 점수 공식
 
 ## 환경
 
