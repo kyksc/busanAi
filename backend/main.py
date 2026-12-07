@@ -20,6 +20,7 @@ GREETING = ("안녕하세요! 저는 부산·서울 상권 분석 AI 'bizu'입�
             "(예: 서면 치킨집 어때?, 서울 역삼동 카페)")
 # 점수는 도시마다 따로 매긴 순위라 부산 점수와 서울 점수는 직접 비교할 수 없다 (두 도시 동이 같이 나올 때 붙인다)
 MIXED_CITY_NOTICE = "점수는 같은 도시 안에서 동끼리 비교한 순위라, 부산 점수와 서울 점수는 서로 직접 비교할 수 없어요."
+MIXED_CITY_NOTICE_RISK = "폐업 위험 배수·등급은 각 도시의 같은 업종 평균을 기준으로 매겨서, 부산과 서울은 서로 직접 비교할 수 없어요."
 # PRD 9장 브랜드 문구. LLM 이 아니라 서버가 고정 문구로 붙인다 (면책 문구는 프론트 결과 화면에 있음)
 BRAND_NOTICE = (
     "개별 브랜드(특정 프랜차이즈 상호)별 차이는 예측하지 않아요. "
@@ -59,10 +60,19 @@ class PredictResponse(BaseModel):
     dong: str           # 부산 '전포1동' / 서울 '서울 강남구 신사동' (서울은 같은 이름이 여러 구에 있어 도시·구를 붙인다)
     category: str
     city: str | None = None  # '부산' / '서울'. 프론트 지도·표시용 (점수표가 없을 때 더미 점수는 없음)
-    score: float        # 같은 도시·업종 안 동 백분위 0~100 (model/area_scores.json, 서울은 t_bc3h_seoul/seoul)
-    diffFromAvg: float   # 같은 도시·업종 동 평균 점수 대비 차
+    score: float        # 예전 화면 호환용 동 순위 0~100 (높을수록 안전). 답변은 아래 배수·등급으로 한다
+    diffFromAvg: float   # score − 같은 도시·업종 동 평균 score (호환용)
     positives: list[ShapFactor]
     negatives: list[ShapFactor]
+    # 새 점수 공식 (model/t_bc3h_all, 2026-11-26). 예전 점수표면 없음
+    closureRisk: float | None = None   # 1년 안 폐업 위험 (0~1). 자리가 적으면 업종 평균 쪽으로 당긴 값
+    industryAvg: float | None = None   # 같은 도시·업종 평균 폐업 위험
+    ratio: float | None = None         # closureRisk ÷ industryAvg. 1보다 작으면 업종 평균보다 덜 위험
+    grade: str | None = None           # 폐업 위험 등급: 매우 낮음 / 낮음 / 보통 / 높음 / 매우 높음
+    sites: int | None = None           # 점수를 낸 같은 업종 자리 수
+    reference: bool | None = None      # 자리 20곳 미만 → 참고용
+    livePop: int | None = None         # 생활인구 일평균 (2024, 점수에는 안 섞음)
+    livePopLevel: str | None = None    # 생활인구 수준: 많음 / 보통 / 적음
     # 별칭으로 물었을 때만: 지도를 맞출 범위 [[ [위도, 경도], ... ], ...] (골목 구역 또는 연결된 행정동 경계). 일반 동 검색은 없음
     outline: list[list[list[float]]] | None = None
 
@@ -178,14 +188,39 @@ def all_no_data_reply(dongs: list[str], category: str):
         return no_data_reply(dongs[0], category)
     return f"{', '.join(dongs)} 모두 {category} 자리가 너무 적어서(5곳 미만) 점수를 매기기 어려워요. 가까운 다른 동이나 다른 업종으로 알려주세요."
 
+def risk_line(p: dict):
+    # '전포1동 카페: 1년 안 폐업 위험이 같은 업종 평균의 1.08배로 보통 등급이에요. (자리 12곳뿐이라 참고용)'
+    note = f" 자리가 {p['sites']}곳뿐이라 참고용으로 봐 주세요." if p.get("reference") else ""
+    return f"{p['dong']} {p['category']}: 1년 안 폐업 위험이 같은 업종 평균의 {p['ratio']}배로 '{p['grade']}' 등급이에요.{note}"
+
+def risk_template_answer(predictions: list[dict], missing: str):
+    """새 점수 공식(배수·등급)으로 쓰는 기본 답변. 동마다 한 줄, 여러 동이면 위험이 낮은 순서도 밝힌다 (도시가 섞이면 도시별로)."""
+    lines = "\n".join(risk_line(p) for p in predictions)
+    if len(predictions) == 1:
+        return lines + missing
+    by_city = {}
+    for p in predictions:
+        by_city.setdefault(p.get("city", "부산"), []).append(p)
+    order = []
+    for city, ps in by_city.items():
+        ranked = sorted(ps, key=lambda p: p["ratio"])
+        prefix = f"{city}: " if len(by_city) > 1 else ""
+        order.append(prefix + " < ".join(f"{p['dong']}({p['ratio']}배)" for p in ranked))
+    head = (f"{predictions[0]['category']} 폐업 위험 (같은 업종 평균 대비 배수, 낮을수록 덜 위험"
+            f"{', 도시마다 자기 도시 평균 대비' if len(by_city) > 1 else ''}): {' / '.join(order)}.")
+    return f"{head}{missing}\n\n{lines}"
+
 def template_answer(predictions: list[dict], no_data: list[str] = ()):
     # Gemini 답변 생성이 불가할 때 쓰는 기본 답변. 도구 결과 숫자만 사용하고, 동 개수와 상관없이 전부 나열한다
     missing = f" 데이터 부족(자리 5곳 미만): {', '.join(no_data)}." if no_data else ""
+    if llm.uses_risk_answers(predictions):  # ANSWER_STYLE=risk 일 때만 배수·등급 (기본은 점수, 채팅 카드와 같게)
+        return risk_template_answer(predictions, missing)
 
     def one(p):  # 동 1곳 답변과 같은 문장 — 여러 동이면 동마다 이 문장을 한 줄씩 붙인다
         diff = p["diffFromAvg"]
         vs = "와 비슷합니다" if abs(diff) < 1 else f"보다 {abs(diff)}점 {'높습니다' if diff > 0 else '낮습니다'}"
-        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}."
+        note = f" 다만 자리가 {p['sites']}곳뿐이라 참고용으로 봐 주세요." if p.get("reference") else ""
+        return f"{p['dong']} {p['category']}의 점수는 {p['score']}점으로, 같은 업종 동네 평균{vs}.{note}"
 
     if len(predictions) == 1:
         return one(predictions[0]) + missing
@@ -358,7 +393,7 @@ def chat_with_ai(request: ChatRequest):
     answer = (llm.generate_answer(request.message, predictions, analyzed.franchise, no_data)
               or template_answer(predictions, no_data))
     if len({p.get("city", "부산") for p in predictions}) > 1:
-        notes.append(MIXED_CITY_NOTICE)
+        notes.append(MIXED_CITY_NOTICE_RISK if llm.uses_risk_answers(predictions) else MIXED_CITY_NOTICE)
     if analyzed.mentions_brand:
         notes.append(BRAND_NOTICE)
     reply = "\n\n".join([*groups, answer, *notes])

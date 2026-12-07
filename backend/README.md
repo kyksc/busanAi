@@ -19,8 +19,8 @@ backend/
   scripts/build_score_sql.py  모델 점수표 → dong_prediction_scores 에 넣는 SQL
   llm.py             Gemini 호출(재시도 2회, 429 즉시 포기, 답변 모델 실패 시 Flash-Lite 로 답변), 의도·슬롯 추출, 답변 생성 + 숫자 환각 검사
   normalize.py       업종 일상어 → 점수표 업종(38개), 동 이름 → 행정동 확정 (부산·서울)
-  predictor.py       점수표 로드 → PredictResponse 로 변환 (파일 없으면 더미). 부산 model/area_scores.json,
-                     서울 model/t_bc3h_seoul/seoul/area_scores.json (둘 다 T_bc3h_seoul)
+  predictor.py       점수표 로드 → PredictResponse 로 변환 (파일 없으면 더미). model/t_bc3h_all/{busan,seoul}/area_scores.json,
+                     골목 model/t_bc3h_all/alias_scores.json (전체 연도 모델 T_bc3h_all + 새 점수 공식, 2026-11-26)
   data/busan_dongs.json      부산 행정동 206개 조회표 (scripts/build_dong_table.py 로 생성)
   data/seoul_dongs.json      서울 행정동 426개·법정동 464개 조회표 (scripts/build_seoul_dong_table.py, Supabase stores 에서)
   data/station_aliases.json  지하철역 384곳 → 주변 행정동 (scripts/build_station_aliases.py)
@@ -57,6 +57,7 @@ cp .env.example .env
 | `GEMINI_MODEL_LITE` | 의도 분류·슬롯 추출 (필수). 권장 `gemini-3.5-flash-lite` |
 | `GEMINI_MODEL_MAIN` | 답변 생성. 권장 `gemini-3.5-flash`. 비우면 템플릿 답변 |
 | `FRONTEND_ORIGINS` | CORS 허용 도메인, 콤마 구분 (배포 시 Vercel 도메인 추가) |
+| `ANSWER_STYLE` | 채팅 답변 형식. 비우거나 `score` = 0~100 점수 (채팅 결과 카드와 같게, 기본). `risk` = 배수·등급 (카드도 바꾸기로 하면) |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | 로그인 검증. **둘 다 비우면 검증을 끈다** (로컬 개발용). 배포 시 필수. service_role 키는 넣지 않는다 |
 
 > 무료 등급은 **모델별 분당 15회** 제한이다. `/chat` 1번 = LITE 1회 + MAIN 1회.
@@ -116,8 +117,10 @@ CSV 만 고쳐서 다시 넣을 때 (표 정의는 같음, 2026-11-25 상철님 
 `grid_count` → `sites`(자리 수), `survival_prob` 는 뺐다. 모델이 바뀌면 SQL 을 다시 만들어 번호 순서대로 SQL Editor 에서 실행한다
 (도시마다 첫 파일이 그 도시 행을 먼저 지운다. 나온 SQL 은 커밋하지 않는다):
 ```bash
-python scripts/build_score_sql.py ../model/t_bc3h_seoul/busan/area_scores.json ../model/t_bc3h_seoul/seoul/area_scores.json --out sql/_scores
+python scripts/build_score_sql.py ../model/t_bc3h_all/busan/area_scores.json ../model/t_bc3h_all/seoul/area_scores.json --out sql/_scores
 ```
+새 점수 공식(2026-11-26) 열(`closure_risk`·`industry_avg`·`ratio`·`grade`·`reference`·`live_pop`·`live_pop_level`)은
+`sql/supabase_7_scores_risk_columns.sql` 로 한 번 더한 뒤 위 SQL 을 넣는다
 `score` 는 같은 도시·업종·프랜차이즈 설정 안 동 백분위라 도시끼리, 업종끼리는 비교할 수 없다.
 
 ---
@@ -152,6 +155,12 @@ python scripts/build_score_sql.py ../model/t_bc3h_seoul/busan/area_scores.json .
 ### 답변 생성 규칙 (`llm.generate_answer`)
 - LLM 에는 점수·평균 대비 차·요인 문장만 준다. `value`(SHAP 값)는 주지 않는다.
 - 점수를 확률·생존율(%)로 바꿔 말하지 않고, 요인을 인과로 단정하지 않는다 (데이터팀 serving_guide 주의사항).
+- 답변 형식은 `.env` 의 `ANSWER_STYLE` (2026-12-03: 채팅 카드가 점수를 보여 줘서 기본은 점수, 조건 분석 화면만 배수·등급).
+  점수로 답할 때도 새 점수표의 `reference`(자리 20곳 미만)면 "자리가 N곳뿐이라 참고용" 이라고 밝힌다
+- `ANSWER_STYLE=risk` 이고 **새 점수 공식(배수·등급)** 점수표면 LLM 에 `ratio`·`grade`·`sites`·`reference`·`livePopLevel` 만 주고 0~100 `score`·폐업 확률 값은 주지 않는다.
+  "업종 평균의 1.06배로 '높음' 등급" 처럼 말하고, 자리 20곳 미만(`reference`)이면 "참고용" 이라고 꼭 말한다.
+  생활인구는 점수 계산에 안 들어가서 이유로 쓰지 않는다. 템플릿도 같은 형식 (여러 동이면 배수가 낮은 순서)
+  예전 점수표(새 필드 없음)면 예전처럼 점수로 답한다 (테스트 샘플)
 - 답변 속 숫자가 도구 결과에 없는 숫자면 그 답변을 버리고 템플릿 답변을 쓴다 (PRD 9장 환각 방지).
 - 동이 2곳 이상이면 점수가 있는 동·데이터 부족 동 이름이 답변에 **하나라도 빠지면** 그 답변을 버리고 템플릿 답변을 쓴다 (템플릿은 동 개수와 상관없이 전부 나열).
   서울 동은 `서울 강남구 신사동` 또는 `강남구 신사동` 으로 말하면 된다.
@@ -184,8 +193,14 @@ python scripts/build_score_sql.py ../model/t_bc3h_seoul/busan/area_scores.json .
 | `dong` | 부산 `전포1동` (예전과 같음) / 서울 `서울 강남구 신사동` (같은 이름이 여러 구·도시에 있어 도시·구를 붙인 id) / 골목 구역이면 구역 이름 |
 | `city` | `부산` · `서울`. 프론트 지도 검색·표시용 |
 | `category` | `카페` · `편의점` · `미용실` · `치킨` (모델·데이터와 같은 이름) |
-| `score` | 같은 **도시**·업종·프랜차이즈 설정에서 **동끼리 비교한 백분위** 0~100 (소수 1자리). 부산 점수와 서울 점수는 비교할 수 없다 |
-| `diffFromAvg` | `score` − 같은 도시·업종 동 평균 점수 |
+| `score` | 예전 화면 호환용 동 순위 0~100 (높을수록 안전). 2026-11-26 부터 보여 줄 값은 아래 `ratio`·`grade` |
+| `diffFromAvg` | `score` − 같은 도시·업종 동 평균 점수 (호환용) |
+| `closureRisk` | 1년 안 폐업 위험 0~1. `(자리 수 × 동 평균 예측 폐업률 + 20 × 업종 평균) ÷ (자리 수 + 20)` — 자리가 적으면 업종 평균 쪽으로 당김 |
+| `industryAvg` | 같은 도시·업종 평균 폐업 위험 |
+| `ratio` | `closureRisk ÷ industryAvg`. 1보다 작으면 업종 평균보다 덜 위험. 도시마다 자기 도시 평균 대비라 부산·서울끼리 비교하지 않는다 |
+| `grade` | 폐업 위험 등급 `매우 낮음`·`낮음`·`보통`·`높음`·`매우 높음` (ratio 경계 0.8 / 0.95 / 1.05 / 1.2) |
+| `sites` / `reference` | 점수를 낸 같은 업종 자리 수 / 20곳 미만이면 `true` (참고용) |
+| `livePop` / `livePopLevel` | 생활인구 일평균(2024) / `많음`·`보통`·`적음`. 점수에는 안 섞은 참고 정보 (골목 구역은 없음) |
 | `positives` / `negatives` | `label` = 모델이 만든 요인 문장, `feature` = 피처 키(한글, features.json 기준) |
 | `value` | 점수표의 SHAP 값 (자리별 SHAP 평균). 반올림으로 0 이 된 요인은 뺀다. SHAP 값이 없는 예전 점수표면 순위용 임시 값 ±0.03/0.02/0.01 |
 

@@ -639,3 +639,82 @@ def test_station_in_both_cities_asks_city(api, gemini):
     gemini.responses = [AnalyzedInput(intent="predict", dongs=["시청역"], category="편의점")]
     reply = chat(api, "시청역 편의점").json()["reply"]
     assert "부산과 서울에 모두 있어요" in reply and "서울 중구 소공동" in reply
+
+
+# ---------- 새 점수 공식 (배수·등급, model/t_bc3h_all) ----------
+
+import predictor  # noqa: E402
+
+RISK_ROW = {"구": "부산진구", "행정동": "전포1동", "업종": "카페", "프랜차이즈": False, "score": 13.0,
+            "폐업위험": 0.1184, "업종평균": 0.1117, "배수": 1.06, "등급": "높음", "sites": 185, "참고용": False,
+            "생활인구_일평균": 51234, "생활인구_수준": "많음",
+            "positive_factors": ["부산진구 지역"], "negative_factors": ["반경 300m 안 카페 110곳 (상위 1%)"]}
+
+
+def risk_row(**changes):
+    return {**RISK_ROW, **changes}
+
+
+def test_predict_returns_risk_fields(api, monkeypatch):
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
+    p = api.post("/predict", json={"dong": "전포1동", "category": "카페"}).json()
+    assert (p["ratio"], p["grade"], p["sites"], p["reference"]) == (1.06, "높음", 185, False)
+    assert (p["closureRisk"], p["industryAvg"], p["livePop"], p["livePopLevel"]) == (0.1184, 0.1117, 51234, "많음")
+    assert p["score"] == 13.0  # 예전 화면 호환용으로 남김
+
+
+def test_risk_template_answer_uses_ratio_and_grade(api, gemini, monkeypatch):
+    monkeypatch.setattr(llm, "RISK_ANSWERS", True)  # ANSWER_STYLE=risk
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), *[RuntimeError("x")] * 6]
+    reply = chat(api, "전포1동 카페").json()["reply"]
+    assert reply.startswith("전포1동 카페: 1년 안 폐업 위험이 같은 업종 평균의 1.06배로 '높음' 등급이에요.")
+    assert "점수는" not in reply  # 0~100 점수로 말하지 않는다
+
+
+def test_risk_template_marks_small_dongs_as_reference(api, gemini, monkeypatch):
+    monkeypatch.setattr(llm, "RISK_ANSWERS", True)  # ANSWER_STYLE=risk
+    monkeypatch.setitem(predictor.area_scores, ("부전2동", "카페", False),
+                        risk_row(행정동="부전2동", 배수=0.91, 등급="낮음", sites=12, 참고용=True))
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
+    gemini.responses = [AnalyzedInput(intent="compare", dongs=["전포1동", "부전2동"], category="카페"), *[RuntimeError("x")] * 6]
+    reply = chat(api, "전포1동 부전2동 카페 비교").json()["reply"]
+    assert "부전2동(0.91배) < 전포1동(1.06배)" in reply           # 위험이 낮은 순
+    assert "자리가 12곳뿐이라 참고용" in reply
+
+
+def test_risk_answer_prompt_hides_score_and_allows_ratio(api, gemini, monkeypatch):
+    monkeypatch.setattr(llm, "RISK_ANSWERS", True)  # ANSWER_STYLE=risk
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), RISK_ROW)
+    answer = "전포1동 카페는 업종 평균의 1.06배로 '높음' 등급이에요. 생활인구는 많은 편이에요."
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), answer]
+    body = chat(api, "전포1동 카페").json()
+    prompt = gemini.calls[1]["contents"]
+    assert '"ratio": 1.06' in prompt and '"grade": "높음"' in prompt and '"livePopLevel": "많음"' in prompt
+    assert '"score"' not in prompt and "0.1184" not in prompt  # 호환용 점수·폐업 확률 값은 주지 않는다
+    assert body["reply"] == answer
+
+
+def test_old_score_table_still_answers_with_score(api, gemini):
+    # 새 필드가 없는 예전 점수표(테스트 샘플)는 예전처럼 점수로 답한다
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), *[RuntimeError("x")] * 6]
+    body = chat(api, "전포1동 카페").json()
+    assert body["reply"].startswith("전포1동 카페의 점수는 8.7점") and "ratio" not in body["prediction"]
+
+
+def test_default_answers_keep_score_but_mark_reference(api, gemini, monkeypatch):
+    # 기본(ANSWER_STYLE=score): 새 점수표라도 채팅 카드처럼 점수로 답하고, 자리 20곳 미만이면 참고용이라고 밝힌다
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), risk_row(sites=14, 참고용=True))
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), *[RuntimeError("x")] * 6]
+    reply = chat(api, "전포1동 카페").json()["reply"]
+    assert reply.startswith("전포1동 카페의 점수는 13.0점") and "자리가 14곳뿐이라 참고용" in reply
+    assert "배" not in reply
+
+
+def test_default_answer_prompt_has_score_and_reference(api, gemini, monkeypatch):
+    monkeypatch.setitem(predictor.area_scores, ("전포1동", "카페", False), risk_row(sites=14, 참고용=True))
+    gemini.responses = [AnalyzedInput(intent="predict", dongs=["전포1동"], category="카페"), "좋아요."]
+    chat(api, "전포1동 카페")
+    prompt = gemini.calls[1]["contents"]
+    assert '"score": 13.0' in prompt and '"reference": true' in prompt and '"ratio"' not in prompt
+    assert "참고용" in prompt
