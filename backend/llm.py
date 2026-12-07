@@ -2,6 +2,7 @@ import os
 import re
 import json
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Literal
 
@@ -43,6 +44,9 @@ ANSWER_DEADLINE_S = 18.0   # 답변 생성 전체 (Flash → Flash-Lite). 넘기
 #            "risk"  = 새 점수 공식의 배수·등급 ('업종 평균의 1.06배로 높음 등급'). 카드도 배수·등급으로 바꾸기로 하면 .env 에 ANSWER_STYLE=risk
 RISK_ANSWERS = os.getenv("ANSWER_STYLE", "score").strip().lower() == "risk"
 LITE_RESERVE_S = 5.0       # 답변 기한 중 Flash-Lite 폴백용으로 남겨 두는 시간
+# Flash 가 이 시간 안에 답하지 않으면 멈춘 것으로 보고 Flash-Lite 로 넘긴다. 정상 답변은 1.6~5.3초
+# (2026-12-07 측정). 예전엔 기한 18초 중 13초까지 Flash 를 기다려서, 막힌 날은 답이 16초 넘게 걸렸다
+FLASH_MAX_S = 7.0
 MIN_ATTEMPT_S = 1.5        # 남은 시간이 이보다 짧으면 새 호출을 시작하지 않는다
 MIN_REQUEST_TIMEOUT_MS = 10_000  # Gemini API 가 받는 최소 요청 기한 ('Minimum allowed deadline is 10s', 2026-11-15 확인)
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")  # 호출을 기한까지만 기다리기 위한 스레드
@@ -63,7 +67,30 @@ class AnalyzedInput(BaseModel):
     franchise: bool = False       # 프랜차이즈(가맹점)로 열 계획이라고 말했는지
     mentions_brand: bool = False  # 특정 브랜드 상호를 말했는지
 
-def _generate(model: str, prompt: str, schema: type[BaseModel] | None = None, deadline: float | None = None, stage: str = ""):
+# 같은 프롬프트(같은 질문·이력·점수) 결과를 잠깐 기억한다. 발표·시연처럼 같은 질문을 되풀이하면 바로 답하고,
+# 무료 등급 한도(429, 분당 몇 번)도 덜 쓴다. 성공한 결과만 넣는다. 서버를 다시 켜면 비워진다
+CACHE_TTL_S = 6 * 3600
+CACHE_MAX = 512
+_cache: "OrderedDict[str, tuple[float, object]]" = OrderedDict()
+
+def _cache_get(prompt: str):
+    item = _cache.get(prompt)
+    if item is None or time.monotonic() - item[0] > CACHE_TTL_S:
+        return None
+    _cache.move_to_end(prompt)
+    return item[1]
+
+def _cache_put(prompt: str, value):
+    _cache[prompt] = (time.monotonic(), value)
+    _cache.move_to_end(prompt)
+    while len(_cache) > CACHE_MAX:
+        _cache.popitem(last=False)
+
+def clear_cache():
+    _cache.clear()
+
+def _generate(model: str, prompt: str, schema: type[BaseModel] | None = None, deadline: float | None = None, stage: str = "",
+              retry_overload: bool = True):
     """Gemini 호출 + 재시도. 모두 실패하거나 deadline(time.monotonic 기준)을 넘기면 None.
     호출마다 남은 시간을 요청 타임아웃으로 주고, 결과도 그 시간까지만 기다린다. 기한을 넘길 재시도는 하지 않는다."""
     json_options = {"response_mime_type": "application/json", "response_schema": schema} if schema else {}
@@ -96,6 +123,10 @@ def _generate(model: str, prompt: str, schema: type[BaseModel] | None = None, de
         except errors.APIError as e:
             print(f"Gemini 호출 에러 ({model}, 시도 {attempt + 1}/{1 + MAX_RETRIES}): {e.code} {e.status}")
             if e.code == 429:  # 사용량 한도 초과 (무료 등급: 모델별 분당 15회). 바로 재시도하면 한도만 더 쓴다
+                return None
+            if e.code == 503 and not retry_overload:
+                # 과부하(503)는 바로 다시 보내도 대개 또 503 (2026-12-07 측정: Flash 3번 재시도에 4~10초 버림).
+                # 넘길 모델(Flash-Lite)이 있으면 재시도하지 않고 바로 넘긴다
                 return None
         except Exception as e:
             print(f"Gemini 호출 에러 ({model}, 시도 {attempt + 1}/{1 + MAX_RETRIES}):", e)
@@ -152,10 +183,14 @@ def analyze_user_input(user_message: str, history: list[ChatMessage] | None = No
     [현재 사용자 메시지]
     {user_message}
     """
+    if (cached := _cache_get(prompt)) is not None:  # 같은 질문(같은 이력) → Gemini 를 다시 부르지 않는다
+        return cached
     started = time.monotonic()
     result = _generate(lite_model_name, prompt, AnalyzedInput, deadline=started + ANALYZE_DEADLINE_S, stage="의도 분석")
     if result is None:
         print(f"⚠️ [의도 분석] 실패 — {time.monotonic() - started:.1f}초 (기한 {ANALYZE_DEADLINE_S:.0f}초) → 503")
+    else:
+        _cache_put(prompt, result)
     return result
 
 # ==========================================
@@ -310,11 +345,14 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
     [분석 결과]
     {json.dumps(tool_result, ensure_ascii=False)}
     """
+    if (cached := _cache_get(prompt)) is not None:  # 같은 질문·같은 점수 → 검사까지 통과했던 답변을 그대로
+        return cached
     started = time.monotonic()
     deadline = started + ANSWER_DEADLINE_S
     has_lite = bool(lite_model_name) and lite_model_name != main_model_name
-    # Flash 는 Flash-Lite 몫(LITE_RESERVE_S)을 남기고 그 전까지만
-    reply = _generate(main_model_name, prompt, deadline=deadline - (LITE_RESERVE_S if has_lite else 0), stage="답변 Flash")
+    # Flash 는 Flash-Lite 몫(LITE_RESERVE_S)을 남기고 그 전까지만. 503(과부하)이면 Flash 를 다시 보내지 않고 바로 Flash-Lite 로
+    flash_deadline = min(deadline - LITE_RESERVE_S, started + FLASH_MAX_S) if has_lite else deadline
+    reply = _generate(main_model_name, prompt, deadline=flash_deadline, stage="답변 Flash", retry_overload=not has_lite)
     if not reply and has_lite:
         # Flash 는 가끔 503 UNAVAILABLE(과부하)이 연달아 오거나 수십 초 걸린다. 템플릿보다 Flash-Lite 답변이 낫다
         print(f"⚠️ [답변] {main_model_name} 실패 — {time.monotonic() - started:.1f}초 → {lite_model_name} 로 답변")
@@ -328,4 +366,5 @@ def generate_answer(user_message: str, predictions: list[dict], franchise: bool 
     if many and not dongs_covered(reply, tool_result):
         print("⚠️ 답변에 빠진 동이 있어 템플릿 답변으로 대체:", reply)
         return None
+    _cache_put(prompt, reply)
     return reply

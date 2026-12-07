@@ -53,6 +53,7 @@ class FakeClient:
 @pytest.fixture
 def gemini(monkeypatch):
     fake = FakeClient()
+    llm.clear_cache()  # 앞 테스트의 답변이 기억돼 가짜 응답을 건너뛰지 않게
     monkeypatch.setattr(llm, "client", fake)
     monkeypatch.setattr(llm, "lite_model_name", "fake-lite")
     monkeypatch.setattr(llm, "main_model_name", "fake-main")
@@ -68,6 +69,7 @@ def api(monkeypatch):
     import main
     import predictor
 
+    monkeypatch.setattr(main, "QUICK_PARSE", False)  # 가짜 Gemini 응답 순서(분석 → 답변)를 유지. 켜는 테스트는 test_quick_parse.py
     monkeypatch.setattr(predictor, "AREA_SCORES_PATH", SAMPLE_SCORES)
     monkeypatch.setattr(predictor, "SEOUL_SCORES_PATH", SAMPLE_SEOUL_SCORES)  # 동 조회표는 실제 data/seoul_dongs.json
     monkeypatch.setattr(predictor, "ALIAS_SCORES_PATH", SAMPLE_ALIAS_SCORES)  # 구역 모양·자리 수는 실제 alias_areas.geojson

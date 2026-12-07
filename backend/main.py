@@ -14,6 +14,9 @@ import predictor
 from predictor import (COMMON_SENSE_DIRECTION, factor_level, load_area_scores,  # noqa: F401 (테스트에서 main.* 로 씀)
                        predict_survival, reads_against_common_sense)
 
+from quick_parse import quick_analyze  # noqa: E402
+
+QUICK_PARSE = True  # 간단한 질문은 Gemini 분석 생략 (테스트는 가짜 Gemini 응답 순서를 위해 끈다: tests/conftest.py)
 MAX_COMPARE_DONGS = 3  # 사용자가 직접 나열한 동네는 3곳까지 ('대연동' 처럼 법정동을 펼친 행정동 수는 세지 않는다)
 
 GREETING = ("안녕하세요! 저는 부산·서울 상권 분석 AI 'bizu'입니다. 분석하고 싶은 동네와 업종을 말씀해주세요! 😊\n"
@@ -292,7 +295,9 @@ def chat_with_ai(request: ChatRequest):
     if not llm.is_ready():
         raise HTTPException(status_code=503, detail="AI 서버 설정이 완료되지 않았습니다. (.env 확인 필요)")
 
-    analyzed = llm.analyze_user_input(request.message, request.history, sorted(service_categories()))
+    # 간단한 질문('전포1동 카페 어때?')은 Gemini 분석 없이 바로 푼다 → 호출 1번 줄어 1~6초 빨라지고 무료 한도도 덜 씀 (quick_parse.py)
+    analyzed = ((QUICK_PARSE and quick_analyze(request.message, request.history, service_categories()))
+                or llm.analyze_user_input(request.message, request.history, sorted(service_categories())))
     if analyzed is None:
         raise HTTPException(status_code=503, detail="AI 분석 서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해주세요.")
 
@@ -360,6 +365,9 @@ def chat_with_ai(request: ChatRequest):
             groups.append(f"'{result.query}'은(는) {where} 분석했어요.")
         elif result.status == "legal_group":  # '대연동' → 소속 행정동 전부 (상위 몇 개만 고르지 않는다)
             groups.append(f"'{result.query}'은(는) 행정동 {len(result.dongs)}곳({', '.join(result.dongs)})으로 나뉘어 있어 모두 분석했어요.")
+        elif result.status == "ok" and PLACES.get(result.dong, {}).get("name") not in result.query.replace(" ", ""):
+            # 법정동 이름으로 물었는데 이름이 다른 행정동 하나로 풀린 경우 ('용두동' → 용신동) — 다른 동을 답하는 것처럼 보이지 않게
+            groups.append(f"'{result.query}'은(는) 행정동 {result.dong}에 속해 있어 {result.dong} 기준으로 분석했어요.")
         targets += [("dong", d) for d in result.dongs]
         if result.alias:  # '남포' → 남포동 경계. 골목 구역이 있는데 자리가 부족해 동 점수로 답할 때도 지도는 구역 범위
             for d in result.dongs:     # ('흰여울마을' 편의점 → 점수는 영선2동, 지도는 흰여울문화마을 구역)

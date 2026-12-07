@@ -59,7 +59,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("files", nargs="+", type=Path, help="도시별 area_scores.json")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--chunk", type=int, default=9000)
+    parser.add_argument("--chunk", type=int, default=4500)  # SQL Editor 는 약 1MB 넘는 쿼리를 거부한다 (2026-12-08, 새 열 추가 후 9000행 = 1.3MB)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
