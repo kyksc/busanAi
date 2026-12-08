@@ -36,8 +36,30 @@ def test_unclear_questions_go_to_gemini(message):
     assert quick_analyze(message, [], CATEGORIES) is None
 
 
-def test_follow_up_with_history_goes_to_gemini():
-    assert quick_analyze("전포1동 카페", [{"role": "user", "content": "서면 치킨"}], CATEGORIES) is None
+def test_full_question_after_chat_skips_gemini():
+    # 인사 뒤에 동·업종을 다 말한 질문은 이전 대화와 상관없이 풀린다 (2026-12-08 배포 후 503 사례)
+    history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "안녕하세요! 저는 bizu 입니다."}]
+    result = quick_analyze("서울 역삼동 카페", history, CATEGORIES)
+    assert result is not None and result.intent == "predict" and result.category == "카페"
+
+
+def test_follow_up_without_dong_or_category_goes_to_gemini():
+    history = [{"role": "user", "content": "서면 치킨"}]
+    assert quick_analyze("부전2동은?", history, CATEGORIES) is None
+    assert quick_analyze("카페는?", history, CATEGORIES) is None
+
+
+@pytest.mark.parametrize("earlier", ["프랜차이즈로 차릴 거예요", "가맹점으로 할까 해요", "브랜드 카페 생각 중"])
+def test_franchise_said_earlier_goes_to_gemini(earlier):
+    # 앞에서 말한 프랜차이즈 조건이 이어져야 하므로 개인 가게로 바로 풀지 않는다
+    history = [{"role": "user", "content": earlier}, {"role": "assistant", "content": "어느 동네인가요?"}]
+    assert quick_analyze("전포1동 카페", history, CATEGORIES) is None
+
+
+def test_history_as_chat_messages():
+    from llm import ChatMessage
+    assert quick_analyze("전포1동 카페", [ChatMessage(role="user", content="hi")], CATEGORIES) is not None
+    assert quick_analyze("전포1동 카페", [ChatMessage(role="user", content="프랜차이즈")], CATEGORIES) is None
 
 
 def test_chat_with_quick_parse_calls_gemini_once(api, gemini, monkeypatch):

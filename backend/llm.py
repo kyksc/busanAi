@@ -36,10 +36,12 @@ MAX_HISTORY_TURNS = 3  # PRD F3: 대화 이력은 최근 3턴만
 # PRD 10장 /chat 5초 목표 때문에 최소로 둔다. 분류·요약이라 품질 차이는 측정상 거의 없음
 THINKING_LEVEL = "MINIMAL"
 
-# 시간 예산 (프론트 TIMEOUT_MS 30초 안에 /chat 이 끝나야 한다: 분석 8초 + 답변 18초 + 여유)
+# 시간 예산 (프론트 TIMEOUT_MS 30초 안에 /chat 이 끝나야 한다: 분석 12초 + 답변 15초 + 로그인 확인·여유 3초)
 # 2026-11-15 측정: Flash 답변이 45~54초 걸린 적이 있다(503 후 재시도 포함) → 기한을 넘기면 재시도하지 않고 다음 단계로
-ANALYZE_DEADLINE_S = 8.0   # 의도 분류(Flash-Lite) 전체. 넘기면 None → /chat 503
-ANSWER_DEADLINE_S = 18.0   # 답변 생성 전체 (Flash → Flash-Lite). 넘기면 None → 템플릿 답변
+# 2026-12-08 배포 후: 같은 Flash-Lite 분석이 0.9초~8초 이상으로 들쭉날쭉해 8초 기한에서 503 → 분석 12초, 답변 18→15초
+#   (답변은 기한을 넘겨도 템플릿 답변이 나가지만, 분석은 넘기면 503 이라 분석 쪽에 시간을 더 준다)
+ANALYZE_DEADLINE_S = 12.0  # 의도 분류(Flash-Lite) 전체. 넘기면 None → /chat 503
+ANSWER_DEADLINE_S = 15.0   # 답변 생성 전체 (Flash 최대 7초 → Flash-Lite). 넘기면 None → 템플릿 답변
 # 답변 형식: "score" = 예전처럼 0~100 점수 (채팅 결과 카드가 점수를 보여 줘서 기본값, 2026-12-03 정훈님 의견)
 #            "risk"  = 새 점수 공식의 배수·등급 ('업종 평균의 1.06배로 높음 등급'). 카드도 배수·등급으로 바꾸기로 하면 .env 에 ANSWER_STYLE=risk
 RISK_ANSWERS = os.getenv("ANSWER_STYLE", "score").strip().lower() == "risk"

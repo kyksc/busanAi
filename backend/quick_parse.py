@@ -4,8 +4,10 @@
 무료 등급은 분당 호출 수가 적어 한 사람이 연달아 물어도 429 가 난다. 분석을 건너뛰면 호출이 1번으로 줄어 빠르고 한도도 덜 쓴다.
 
 틀리게 푸는 것보다 Gemini 로 넘기는 게 낫다 → 아주 좁게만 받는다:
-  - 이전 대화가 없고, 메시지의 모든 낱말이 [동 이름 / 업종 / 정해 둔 말(어때·차리면·비교 …)] 중 하나일 때만
+  - 메시지의 모든 낱말이 [동 이름 / 업종 / 정해 둔 말(어때·차리면·비교 …)] 중 하나일 때만
   - 동 1곳 이상 + 업종 1개 정확히. 숫자·'몇 개'·'폐업률' 같은 통계 질문, 프랜차이즈·브랜드, 모르는 낱말이 하나라도 있으면 None
+  - 이전 대화가 있어도 동·업종을 다 말한 질문은 그 자체로 풀린다 ('hi' 다음 '서울 역삼동 카페'). 다만 사용자가 앞에서
+    프랜차이즈·브랜드를 말했으면 그 뜻이 이어지므로 Gemini 로 (2026-12-08 배포 후: 인사 한 번 뒤 질문이 Gemini 분석 8초 초과로 503)
 돌려주는 값은 llm.AnalyzedInput 과 같아서 /chat 의 나머지 흐름은 그대로다.
 """
 import re
@@ -28,6 +30,8 @@ PLACE_PREFIXES = {"서울", "부산", "서울시", "부산시", "서울특별시
 #   '한식'·'술집'·'고깃집'·'양식' 처럼 여러 업종을 묶은 말도 Gemini 가 목록에서 고르게 둔다
 BLOCK = re.compile(r"\d+\s*(개|곳|명|%|년|월)|몇|개수|폐업률|순위|제일|가장|얼마|평균|프랜차이즈|가맹|브랜드|지원|대출|정책|안녕|고마"
                    r"|한식|술집|고깃집|고기집|양식|주점|음식점|식당|가게")
+# 이전 사용자 말에 있으면 다음 질문에도 이어지는 조건 ('프랜차이즈로 할 거예요' → '서면 카페는?')
+CARRY_OVER = re.compile(r"프랜차이즈|가맹|브랜드|체인")
 
 
 def _words(message: str):
@@ -57,7 +61,7 @@ def _is_alias(text: str):
 
 def quick_analyze(message: str, history: list, categories) -> AnalyzedInput | None:
     """Gemini 없이 풀 수 있으면 AnalyzedInput, 아니면 None (→ llm.analyze_user_input)."""
-    if history or len(message) > 40 or BLOCK.search(message):
+    if _history_carries_over(history) or len(message) > 40 or BLOCK.search(message):
         return None
     dongs, category, compare = [], None, False
     words = _words(message)
@@ -95,6 +99,16 @@ def quick_analyze(message: str, history: list, categories) -> AnalyzedInput | No
         return None
     intent = "compare" if compare or len(dongs) >= 2 else "predict"
     return AnalyzedInput(intent=intent, dongs=dongs, category=category)
+
+
+def _history_carries_over(history: list):
+    """이전 사용자 말 중 다음 질문에 이어지는 조건(프랜차이즈·브랜드)이 있으면 True. 이력은 ChatMessage 또는 dict."""
+    for m in history or []:
+        role = getattr(m, "role", None) or (m.get("role") if isinstance(m, dict) else None)
+        content = getattr(m, "content", None) or (m.get("content") if isinstance(m, dict) else "") or ""
+        if role == "user" and CARRY_OVER.search(content):
+            return True
+    return False
 
 
 def _gu_words():
