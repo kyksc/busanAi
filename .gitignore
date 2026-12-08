@@ -13,6 +13,8 @@ venv/
 node_modules/
 dist/
 .vite/
+/.next/
+next-env.d.ts
 
 # ─────────────────────────────────────────────
 # 비밀키 (PRD 10장) — 절대 커밋 금지
@@ -20,6 +22,11 @@ dist/
 .env
 .env.*
 !.env.example
+
+# backend/scripts/build_score_sql.py 가 만드는 점수 SQL (약 2MB, 점수표로 언제든 다시 만든다)
+backend/sql/_scores/
+# backend/scripts/verify_supabase_csv.py 가 만드는 수정 SQL (깨진 행을 다시 넣는 데이터가 들어 있다)
+backend/sql/_fix/
 
 # ─────────────────────────────────────────────
 # 대용량 데이터 — git에 넣지 않는다 (외부 스토리지로 공유)
@@ -29,10 +36,15 @@ dist/
 data/raw/*
 data/interim/*
 data/processed/*
+data/interim_q/
+data/processed_q/
+data/interim_seoul/
+data/processed_seoul/
+data/service/
+scripts/catboost_info/
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
-!data/processed/sangga_labeled_202212_202312.csv
 
 # ─────────────────────────────────────────────
 # 모델 산출물 — .pkl 은 바이너리라 머지 불가. features.json 은 계약이므로 추적
@@ -40,6 +52,18 @@ data/processed/*
 model/*
 !model/.gitkeep
 !model/features.json
+!model/score_ref.json
+!model/area_scores.json
+!model/dongs.json
+!model/alias_scores.json
+!model/*.py
+!model/CLAUDE.md
+# 부산+서울 모델: 도시별 점수표·기준표만 추적, 모델 파일(xgb_s*.json)은 제외
+!model/t_bc3h_seoul/
+model/t_bc3h_seoul/xgb_*.json
+# 전체 연도 모델(새 점수 공식): 점수표·기준표·학습 기록만 추적, 모델 파일은 제외
+!model/t_bc3h_all/
+model/t_bc3h_all/xgb_*.json
 
 # ─────────────────────────────────────────────
 # OS / IDE
@@ -55,3 +79,7 @@ model/*
 
 # 문서 백업본 — git 이력이 대신하므로 추적하지 않음
 docs/*.backup-*.md
+data/backup_labels_v1/
+
+tuning/
+auto_tuning_report.md

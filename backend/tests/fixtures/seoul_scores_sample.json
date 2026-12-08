@@ -1,0 +1,16 @@
+{
+ "model_version": "seoul-test",
+ "city": "서울",
+ "rows": [
+  {"city": "서울", "구": "강남구", "행정동": "신사동", "업종": "카페", "프랜차이즈": false, "score": 70.0, "sites": 120,
+   "positive_factors": ["대로변 위치"], "negative_factors": ["반경 300m 안 카페 95곳 (상위 2%)"]},
+  {"city": "서울", "구": "강남구", "행정동": "신사동", "업종": "카페", "프랜차이즈": true, "score": 60.0, "sites": 120,
+   "positive_factors": ["대로변 위치"], "negative_factors": ["반경 300m 안 카페 95곳 (상위 2%)"]},
+  {"city": "서울", "구": "관악구", "행정동": "신사동", "업종": "카페", "프랜차이즈": false, "score": 30.0, "sites": 40,
+   "positive_factors": ["관악구 지역"], "negative_factors": ["동 20대 비율 31.2% (상위 3%)"]},
+  {"city": "서울", "구": "강남구", "행정동": "역삼1동", "업종": "카페", "프랜차이즈": false, "score": 55.5, "sites": 300,
+   "positive_factors": ["대로변 위치"], "negative_factors": ["강남구 지역"]},
+  {"city": "서울", "구": "관악구", "행정동": "중앙동", "업종": "카페", "프랜차이즈": false, "score": 44.4, "sites": 25,
+   "positive_factors": ["대로변 위치"], "negative_factors": ["관악구 지역"]}
+ ]
+}

@@ -1,0 +1,321 @@
+@import "tailwindcss";
+
+/* 서브 페이지(채팅·이력·비교·결과) 팔레트. 홈 "Business Garden"과 같은 크림 종이 + 숲색 글자.
+   surface/line은 반투명이라 뒤의 종이 배경이 은은하게 비친다 */
+:root {
+  --bg: #f5f0e4;
+  --surface: rgba(255, 252, 244, 0.72);
+  --text: #0e3429;
+  --sub: #5d7168;
+  --line: rgba(14, 52, 41, 0.14);
+  --good: #1f6e55;
+  --bad: #b8483f; /* garden-rose를 글자로 읽힐 만큼 짙게 (크림 위 약 4.6:1) */
+  --accent: #c4554c;
+  color-scheme: light;
+}
+
+/* 위 토큰을 bg-bg, text-fg, text-sub, border-line 같은 Tailwind 클래스로 쓰기 위한 매핑 */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-fg: var(--text);
+  --color-sub: var(--sub);
+  --color-line: var(--line);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-accent: var(--accent);
+}
+
+/* 홈 "Business Garden" 전용 팔레트와 글꼴 (bg-garden-cream, font-display 등) */
+@theme {
+  --color-garden-deep: #0e3429;
+  --color-garden-leaf: #1f6e55;
+  --color-garden-cream: #f5f0e4;
+  --color-garden-sun: #f4c744;
+  --color-garden-rose: #ed756c;
+  --color-garden-sky: #9bc2d3;
+  --color-garden-clay: #bd6e4a;
+  --font-display: "Fraunces", serif;
+  --font-garden: "DM Sans", sans-serif;
+  --font-dm-mono: "DM Mono", monospace;
+}
+
+/* 홈 캔버스 위에 얹는 종이 질감 */
+.garden-wash {
+  opacity: .19;
+  background-image: url("data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)' opacity='.46'/%3E%3C/svg%3E");
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-garden);
+}
+
+/* 홈: 스크롤이 단계 사이에 멈추지 않고 항상 한 단계의 시작 위치에 붙는다.
+   HomePage가 마운트된 동안만 <html>에 붙인다 (다른 페이지는 자유 스크롤) */
+html.garden-snap {
+  scroll-snap-type: y mandatory;
+}
+
+/* 모든 페이지 공통 종이 패널 (채팅 답변 카드와 같은 반경·테두리) */
+@utility panel {
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 10px 30px -18px rgba(14, 52, 41, .25);
+  /* backdrop-filter는 뒤 배경이 움직이는 동안 매 프레임 다시 흐리게 계산된다.
+     배경이 이미 부드러운 그라디언트라 흐림 차이가 거의 없어 카드에는 쓰지 않는다 (헤더·입력창만 사용) */
+}
+
+/* ── 서브 페이지 정원 배경 (components/GardenBackground.tsx) ── */
+.paper {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--bg);
+}
+
+/* 오른쪽 위 옅은 햇살. 아주 천천히 숨 쉬듯 커졌다 작아진다 */
+.paper__sun {
+  position: absolute;
+  top: -18vmin;
+  right: -12vmin;
+  width: 62vmin;
+  height: 62vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(244, 199, 68, .32), rgba(244, 199, 68, .1) 45%, transparent 70%);
+  will-change: transform;
+  animation: sun-breathe 14s ease-in-out infinite alternate;
+}
+
+@keyframes sun-breathe {
+  from { transform: scale(.94); }
+  to { transform: scale(1.06); }
+}
+
+/* 아래쪽 낮은 언덕 두 겹 (세이지 → 흙). 홈의 '땅'을 멀리서 본 느낌 */
+.paper__hill {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+}
+
+.paper__hill--back {
+  bottom: -9vh;
+  height: 24vh;
+  background: #c3cfae;
+  opacity: .5;
+  transform: translateX(-12%);
+}
+
+.paper__hill--front {
+  bottom: -14vh;
+  height: 22vh;
+  background: #caa27a;
+  opacity: .32;
+  transform: translateX(18%);
+}
+
+/* 하늘을 가로지르는 새 (GardenAmbient). 날갯짓·위아래 출렁임·가로 이동을 세 겹으로 나눈다 */
+.bird {
+  position: absolute;
+  left: 0;
+  animation: bird-fly linear both; /* 길이·지연·방향은 GardenAmbient가 준다 */
+}
+
+@keyframes bird-fly {
+  from { transform: translateX(-60px); }
+  to { transform: translateX(calc(100vw + 60px)); }
+}
+
+.bird__body {
+  scale: var(--sx) var(--sy);
+  animation: bird-bob var(--bob) ease-in-out infinite alternate;
+}
+
+@keyframes bird-bob {
+  from { transform: translateY(-6px); }
+  to { transform: translateY(6px); }
+}
+
+.bird__wings {
+  display: block;
+  width: 26px;
+  fill: none;
+  stroke: #0e3429;
+  stroke-opacity: .5;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  animation: bird-flap var(--flap) ease-in-out infinite alternate;
+}
+
+@keyframes bird-flap {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(-.45); }
+}
+
+/* 흩날리는 꽃잎 (GardenAmbient). 바깥은 떨어지며 바람에 밀리고, 안쪽은 좌우로 흔들리며 돈다 */
+.petal {
+  position: absolute;
+  top: -24px;
+  animation: petal-fall linear both;
+}
+
+@keyframes petal-fall {
+  to { transform: translate(var(--dx), 105vh); }
+}
+
+.petal__leaf {
+  width: 11px;
+  height: 7px;
+  border-radius: 80% 0 80% 0;
+  opacity: .75;
+  animation: petal-swing var(--swing) ease-in-out infinite alternate;
+}
+
+@keyframes petal-swing {
+  from { transform: translateX(-16px) rotate(-35deg); }
+  to { transform: translateX(16px) rotate(50deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper * { animation: none !important; }
+}
+
+/* 홈 로고가 천천히 둥실 떠 있는 효과 (등장 애니메이션은 Motion이 담당) */
+.logo-float {
+  animation: logo-float 5s ease-in-out 1s infinite;
+}
+
+@keyframes logo-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-float { animation: none; }
+}
+
+/* 결과 페이지 지도: 테두리 대신 가장자리를 종이 배경으로 서서히 지운다 (MapPanel).
+   가로·세로 띠를 교집합으로 겹쳐 네 변이 같은 폭(80px)으로 흐려지고,
+   왼쪽 아래 카카오 로고 자리는 둥근 얼룩 모양으로 다시 살려 둔다 (지도 저작권 표시는 가리면 안 된다) */
+.map-feather {
+  --fade: 80px;
+  --mask-logo: radial-gradient(ellipse 150px 52px at left bottom, #000 55%, transparent);
+  --mask-x: linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+  --mask-y: linear-gradient(to bottom, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+  -webkit-mask-image: var(--mask-logo), var(--mask-x), var(--mask-y);
+  -webkit-mask-composite: source-over, source-in;
+  mask-image: var(--mask-logo), var(--mask-x), var(--mask-y);
+  mask-composite: add, intersect;
+}
+
+/* 카카오맵 위 동 이름 라벨 (MapPanel의 CustomOverlay). 검색 반경의 중심에 놓인다 */
+.map-label {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #0e3429;
+  color: #f5f0e4;
+  font-family: var(--font-dm-mono);
+  font-size: 11px;
+  letter-spacing: .06em;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(14, 52, 41, .3);
+}
+
+/* 행정동 경계 지도 (components/ScoreMap.tsx, 조건 분석·유동인구 공용): 행정동 경계 SVG. 동 안은 점수 색, 경계선은 확대해도 같은 굵기 */
+.score-map { background: #faf7ef; }
+.score-map svg { cursor: grab; touch-action: none; user-select: none; }
+.score-map svg:active { cursor: grabbing; }
+.score-map-view { transform-origin: 0 0; }
+.score-map-view.is-animating { transition: transform .45s cubic-bezier(.22, 1, .36, 1); }
+
+.dong-shape {
+  stroke: #faf7ef;
+  stroke-width: 0.8px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: opacity .25s, fill .3s;
+}
+.dong-shape:hover { stroke: #0e3429; stroke-width: 1.4px; }
+.dong-shape.is-dim { opacity: .28; }
+
+.dong-selected {
+  fill: none;
+  stroke: #ed756c;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.dong-labels text {
+  font-family: var(--font-garden);
+  font-size: var(--label-size);
+  font-weight: 500;
+  fill: #0e3429;
+  paint-order: stroke;
+  stroke: #faf7ef;
+  stroke-width: var(--label-halo);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.dong-labels text.is-selected { font-weight: 700; }
+
+.score-map-tip {
+  position: absolute;
+  z-index: 20;
+  translate: -50% calc(-100% - 12px);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #0e3429;
+  color: #f5f0e4;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.score-map-tip b { font-weight: 600; margin-right: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .score-map-view.is-animating, .dong-shape { transition: none; }
+}
+
+/* 같은 업종 점포 핀: 꽃봉오리 같은 물방울. 아래 끝이 점포 위치다 (yAnchor: 1) */
+.map-pin {
+  display: block;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid #f5f0e4;
+  border-radius: 50% 50% 50% 0;
+  background: #ed756c;
+  box-shadow: 0 3px 8px rgba(14, 52, 41, .35);
+  cursor: pointer;
+  transform: translateY(-2px) rotate(-45deg);
+  transform-origin: 50% 50%;
+  transition: background-color .2s, scale .2s cubic-bezier(.22, 1, .36, 1);
+  /* 가까운 점포부터 차례로 톡톡 솟아난다 */
+  animation: pin-drop .5s cubic-bezier(.22, 1, .36, 1) both;
+  animation-delay: calc(var(--i) * 25ms);
+}
+
+.map-pin:hover,
+.map-pin:focus-visible { scale: 1.2; outline: none; }
+
+.map-pin.is-active {
+  background: #0e3429;
+  scale: 1.35;
+}
+
+@keyframes pin-drop {
+  from { opacity: 0; translate: 0 -14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-pin { animation: none; transition: none; }
+}
